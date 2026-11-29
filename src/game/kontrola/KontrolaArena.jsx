@@ -1846,9 +1846,9 @@ export default function KontrolaArena() {
         }
       }
 
-      // If only 1 player remains in an active match, declare them winner!
+      // If only 1 player remains in an active match with no winner yet, declare them winner!
       let defaultWinner = null;
-      if (currentGS.status === 'active' && remainingPlayers.length === 1) {
+      if (!currentGS.winner && currentGS.status === 'active' && remainingPlayers.length === 1) {
         defaultWinner = currentGS.characterStates?.[remainingPlayers[0]] || {
           name: currentGS.playerNames?.[remainingPlayers[0]] || 'Last Standing Player'
         };
@@ -7004,7 +7004,6 @@ export default function KontrolaArena() {
                   <button
                     onClick={() => {
                       if (matchId) {
-                        broadcastLeave(matchId, playerId);
                         sessionService.clearSession(matchId, playerId);
                       }
                       try { localStorage.removeItem('kontrola_current_match'); } catch (e) { }
