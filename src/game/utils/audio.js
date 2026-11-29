@@ -316,6 +316,30 @@ class SoundEffects {
     this._playFromPool(path, 0.65, () => this.playTaunt());
   }
 
+  // Match / Timer Countdown SFX (3, 2, 1, Let's Go! Ikuzo!)
+  playCountdown(step) {
+    if (this.muted) return;
+    const fileMap = {
+      3: 'SFX/Countdown/3.wav',
+      2: 'SFX/Countdown/2.wav',
+      1: 'SFX/Countdown/1.wav',
+      0: 'SFX/Countdown/Let_s Go! Ikuzo!.wav',
+      start: 'SFX/Countdown/Let_s Go! Ikuzo!.wav',
+      go: 'SFX/Countdown/Let_s Go! Ikuzo!.wav'
+    };
+    const key = typeof step === 'string' ? step.toLowerCase() : step;
+    const subpath = fileMap[key];
+    if (!subpath) return;
+    const path = encodeURI(this._getAssetPath(subpath));
+    this._playFromPool(path, 0.75, () => {
+      if (key === 0 || key === 'start' || key === 'go') {
+        this.playStart?.();
+      } else {
+        this.playTimerTick?.();
+      }
+    });
+  }
+
   // Dynamic Combat Damage SFX: automatically scales punch weight to damage amount
   playDamage(damageOrOptions = 10, isFatal = false) {
     if (this.muted) return;

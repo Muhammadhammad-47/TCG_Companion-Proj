@@ -766,7 +766,11 @@ export default function KontrolaArena() {
           clearInterval(timer);
           return 0;
         }
-        return prev - 1;
+        const next = prev - 1;
+        if (next >= 1 && next <= 3 && gameState?.turn === playerIdRef.current) {
+          soundFX.playCountdown?.(next);
+        }
+        return next;
       });
     }, 1000);
     return () => clearInterval(timer);
@@ -885,6 +889,12 @@ export default function KontrolaArena() {
 
 
   useEffect(() => {
+    if (gameState?.status !== 'match_countdown') return;
+    soundFX.init?.();
+    soundFX.playCountdown?.(countdownNumber);
+  }, [gameState?.status, countdownNumber]);
+
+  useEffect(() => {
     if (gameState?.status === 'match_countdown') {
       const timer = setInterval(() => {
         setCountdownNumber((prev) => {
@@ -923,7 +933,11 @@ export default function KontrolaArena() {
             }
             return 0;
           }
-          return prev - 1;
+          const next = prev - 1;
+          if (next >= 1 && next <= 3 && gameState.activeDefenseState?.targetId === playerIdRef.current) {
+            soundFX.playCountdown?.(next);
+          }
+          return next;
         });
       }, 1000);
     }
