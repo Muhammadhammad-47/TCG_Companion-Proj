@@ -416,10 +416,6 @@ export default function AdminPage() {
       setIsDeletingMatchLog(false);
     }
   };
-      setCopiedMatchLogs(true);
-      setTimeout(() => setCopiedMatchLogs(false), 2500);
-    }
-  };
 
   const loadDocuments = async () => {
     setDocsLoading(true);
