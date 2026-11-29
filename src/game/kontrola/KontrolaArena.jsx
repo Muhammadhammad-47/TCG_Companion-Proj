@@ -844,7 +844,7 @@ export default function KontrolaArena() {
     setExtinguishDice(null);
     setExtinguishResult(null);
     setIsExtinguishRolling(false);
-  }, [gameState?.turn]);
+  }, [gameState?.turn, gameState?.turnNumber]);
 
   // Safety timeout: Auto-roll extinguish dice after 20s if player is AFK so turn never stalls
   useEffect(() => {
@@ -2398,25 +2398,23 @@ export default function KontrolaArena() {
           }
           if (isDefeated) {
             nextLogs.unshift(`💀 ${char.name} was incinerated by Burn damage and eliminated!`);
+            const hasRevive = (currentState.hands?.[actorId] || []).some(c => getSafeCardName(c).toUpperCase().includes('REVIVE'));
             const livingPlayers = (currentState.players || []).filter(pId => !updatedCharStates[pId]?.isDefeated);
-            if (livingPlayers.length === 1) {
+            if (livingPlayers.length === 1 && !hasRevive) {
               matchWinner = updatedCharStates[livingPlayers[0]] ? { ...updatedCharStates[livingPlayers[0]], playerId: livingPlayers[0] } : null;
-            } else if (livingPlayers.length > 1) {
-              const hasRevive = (currentState.hands?.[actorId] || []).some(c => getSafeCardName(c).toUpperCase().includes('REVIVE'));
-              if (!hasRevive) {
-                const pList = currentState.players || [];
-                const currentIdx = pList.indexOf(actorId);
-                const step = state.turnDirection === 'counter' ? -1 : 1;
-                let nextIdx = (currentIdx + step) % pList.length;
+            } else if (!hasRevive && livingPlayers.length > 0) {
+              const pList = currentState.players || [];
+              const currentIdx = pList.indexOf(actorId);
+              const step = currentState.turnDirection === 'counter' ? -1 : 1;
+              let nextIdx = (currentIdx + step) % pList.length;
+              if (nextIdx < 0) nextIdx += pList.length;
+              let attempts = 0;
+              while (updatedCharStates[pList[nextIdx]]?.isDefeated && attempts < pList.length) {
+                nextIdx = (nextIdx + step) % pList.length;
                 if (nextIdx < 0) nextIdx += pList.length;
-                let attempts = 0;
-                while (updatedCharStates[pList[nextIdx]]?.isDefeated && attempts < pList.length) {
-                  nextIdx = (nextIdx + step) % pList.length;
-                  if (nextIdx < 0) nextIdx += pList.length;
-                  attempts++;
-                }
-                nextTurn = pList[nextIdx] || livingPlayers[0];
+                attempts++;
               }
+              nextTurn = pList[nextIdx] || livingPlayers[0];
             }
           }
         }
