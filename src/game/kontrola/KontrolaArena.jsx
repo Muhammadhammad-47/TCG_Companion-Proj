@@ -2390,24 +2390,51 @@ export default function KontrolaArena() {
           }
           if (isDefeated) {
             nextLogs.unshift(`💀 ${char.name} was incinerated by Burn damage and eliminated!`);
-            const hasRevive = (currentState.hands?.[actorId] || []).some(c => getSafeCardName(c).toUpperCase().includes('REVIVE'));
-            const livingPlayers = (currentState.players || []).filter(pId => !updatedCharStates[pId]?.isDefeated);
-            if (livingPlayers.length === 1 && !hasRevive) {
-              matchWinner = updatedCharStates[livingPlayers[0]] ? { ...updatedCharStates[livingPlayers[0]], playerId: livingPlayers[0] } : null;
-            } else if (!hasRevive && livingPlayers.length > 0) {
+            // Check if the defeated player holds a Revive card — if so, do NOT set winner yet
+            // (the Revive prompt will be shown to the defeated player instead)
+            const hasRevive = (currentState.hands?.[actorId] || []).some(
+              c => getSafeCardName(c).toUpperCase().includes('REVIVE')
+            );
+            // livingPlayers already excludes actorId since updatedCharStates[actorId].isDefeated = true above
+            const livingPlayers = (currentState.players || []).filter(
+              pId => !updatedCharStates[pId]?.isDefeated
+            );
+
+            if (hasRevive) {
+              // Revive pending: do not declare a winner. Keep turn on a living player so the game doesn't stall.
+              // If there are other living players, advance to the next one; otherwise keep current turn.
+              if (livingPlayers.length > 0) {
+                const pList = currentState.players || [];
+                const currentIdx = pList.indexOf(actorId);
+                const step = (currentState.turnDirection === 'counter') ? -1 : 1;
+                let nextIdx = (currentIdx + step + pList.length) % pList.length;
+                let attempts = 0;
+                while (updatedCharStates[pList[nextIdx]]?.isDefeated && attempts < pList.length) {
+                  nextIdx = (nextIdx + step + pList.length) % pList.length;
+                  attempts++;
+                }
+                nextTurn = pList[nextIdx] || livingPlayers[0];
+              }
+              // matchWinner stays null — Revive flow handles resolution
+            } else if (livingPlayers.length === 1) {
+              // Exactly one survivor and no Revive → that player wins
+              matchWinner = updatedCharStates[livingPlayers[0]]
+                ? { ...updatedCharStates[livingPlayers[0]], playerId: livingPlayers[0] }
+                : null;
+            } else if (livingPlayers.length > 1) {
+              // Multiple survivors, game continues — advance turn to next living player
               const pList = currentState.players || [];
               const currentIdx = pList.indexOf(actorId);
-              const step = currentState.turnDirection === 'counter' ? -1 : 1;
-              let nextIdx = (currentIdx + step) % pList.length;
-              if (nextIdx < 0) nextIdx += pList.length;
+              const step = (currentState.turnDirection === 'counter') ? -1 : 1;
+              let nextIdx = (currentIdx + step + pList.length) % pList.length;
               let attempts = 0;
               while (updatedCharStates[pList[nextIdx]]?.isDefeated && attempts < pList.length) {
-                nextIdx = (nextIdx + step) % pList.length;
-                if (nextIdx < 0) nextIdx += pList.length;
+                nextIdx = (nextIdx + step + pList.length) % pList.length;
                 attempts++;
               }
               nextTurn = pList[nextIdx] || livingPlayers[0];
             }
+            // livingPlayers.length === 0: impossible (everyone dead) — nextTurn and matchWinner unchanged (safe fallback)
           }
         }
 
