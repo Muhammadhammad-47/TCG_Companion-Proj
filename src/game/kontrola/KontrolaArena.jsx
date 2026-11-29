@@ -3781,9 +3781,12 @@ export default function KontrolaArena() {
           updatedStates[actorId].sacredProtection = false;
         }
 
-        // KONTROL Cooldown: decrement 5-turn cooldown when advancing to the player's next turn
+        // KONTROL & BLITZ Cooldowns: decrement cooldown when advancing to the player's next turn
         if (incomingChar && (incomingChar.kontrolCooldown || 0) > 0 && nextTurnPlayerId !== (attackerKey || actorId)) {
           incomingChar.kontrolCooldown = Math.max(0, incomingChar.kontrolCooldown - 1);
+        }
+        if (incomingChar && (incomingChar.blitzCooldown || 0) > 0 && nextTurnPlayerId !== (attackerKey || actorId)) {
+          incomingChar.blitzCooldown = Math.max(0, incomingChar.blitzCooldown - 1);
         }
 
         // Mechanics of Exiles: Mercenary contract expiration (3 turns)
@@ -7893,14 +7896,19 @@ export default function KontrolaArena() {
                                     const isKontrolMove = atkUpper.includes('KONTROL');
 
                                     const isPurchasedOrScanned = Boolean(myCharacter?.isUnlocked || myCharacter?.purchased || (myCharacter?.characterCardMoves?.length > 10));
-                                    const hasBlitzInHand = myHand.some(c => getSafeCardName(c).toUpperCase().includes('BLITZ'));
+                                    const isSpecialEnabled = Boolean(gameState?.isPremium || isPurchasedOrScanned);
                                     const isBlitzHpEligible = (myCharacter?.hp || 0) <= 50;
-                                    const isBlitzLicenseLocked = isBlitzMove && !isPurchasedOrScanned;
-                                    const isBlitzLocked = isBlitzMove && (!hasBlitzInHand || !isBlitzHpEligible || isBlitzLicenseLocked);
+                                    const isBlitzEtEligible = (myCharacter?.energyTokens || 0) >= 5;
+                                    const isBlitzCooldown = (myCharacter?.blitzCooldown || 0) > 0;
+                                    const isBlitzDepleted = (myCharacter?.blitzUsesLeft ?? 2) <= 0;
+                                    const isBlitzLicenseLocked = isBlitzMove && !isSpecialEnabled;
+                                    const isBlitzLocked = isBlitzMove && (isBlitzLicenseLocked || !isBlitzHpEligible || !isBlitzEtEligible || isBlitzCooldown || isBlitzDepleted);
 
-                                    const hasKontrolInHand = myHand.some(c => getSafeCardName(c).toUpperCase().includes('KONTROL'));
-                                    const isKontrolLicenseLocked = isKontrolMove && !isPurchasedOrScanned;
-                                    const isKontrolLocked = isKontrolMove && (!hasKontrolInHand || isKontrolLicenseLocked);
+                                    const isKontrolEtEligible = (myCharacter?.energyTokens || 0) >= 3;
+                                    const isKontrolCooldown = (myCharacter?.kontrolCooldown || 0) > 0;
+                                    const isKontrolDepleted = (myCharacter?.kontrolUsesLeft ?? 2) <= 0;
+                                    const isKontrolLicenseLocked = isKontrolMove && !isSpecialEnabled;
+                                    const isKontrolLocked = isKontrolMove && (isKontrolLicenseLocked || !isKontrolEtEligible || isKontrolCooldown || isKontrolDepleted);
 
                                     const isMoveLocked = isBlitzLocked || isKontrolLocked || (move.count <= 0);
                                     return (
@@ -7911,11 +7919,16 @@ export default function KontrolaArena() {
                                             playClick();
                                             if (isMoveLocked) {
                                               if (isBlitzLicenseLocked || isKontrolLicenseLocked) {
-                                                showNotice('🔒 No Saigo Blitz and Kontrol is only available through digital purchase or through QR Code system!', 'warning');
+                                                showNotice('🔒 No Saigo Blitz and Kontrol require Premium Deck, digital purchase, or QR Code unlock!', 'warning');
                                               } else if (isBlitzLocked) {
-                                                showNotice(!hasBlitzInHand ? '🔒 SAIGO NO BLITZ requires having the Blitz card in hand!' : '🔒 SAIGO NO BLITZ requires HP ≤ 50!', 'warning');
+                                                if (isBlitzDepleted) showNotice('🔒 SAIGO NO BLITZ limit reached (Max 2/match)!', 'warning');
+                                                else if (isBlitzCooldown) showNotice(`🔒 SAIGO NO BLITZ on cooldown (${myCharacter.blitzCooldown} turn(s) left)!`, 'warning');
+                                                else if (!isBlitzHpEligible) showNotice('🔒 SAIGO NO BLITZ requires HP ≤ 50!', 'warning');
+                                                else showNotice('🔒 SAIGO NO BLITZ requires 5 Energy Tokens!', 'warning');
                                               } else if (isKontrolLocked) {
-                                                showNotice('🔒 KONTROL requires having the Kontrol card in hand!', 'warning');
+                                                if (isKontrolDepleted) showNotice('🔒 KONTROL limit reached (Max 2/match)!', 'warning');
+                                                else if (isKontrolCooldown) showNotice(`🔒 KONTROL on cooldown (${myCharacter.kontrolCooldown} turn(s) left)!`, 'warning');
+                                                else showNotice('🔒 KONTROL requires 3 Energy Tokens!', 'warning');
                                               } else {
                                                 showNotice('🔒 No remaining stock of this Character Card Move!', 'warning');
                                               }
@@ -7968,7 +7981,7 @@ export default function KontrolaArena() {
                                           </div>
                                           {isMoveLocked ? (
                                             <span style={{ color: '#FF4444', fontSize: '0.68rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                                              <Lock size={11} /> {(isBlitzLicenseLocked || isKontrolLicenseLocked) ? 'QR/STORE REQ' : isBlitzLocked ? (!hasBlitzInHand ? 'CARD REQ' : 'HP ≤ 50') : isKontrolLocked ? 'CARD REQ' : 'DEPLETED'}
+                                              <Lock size={11} /> {(isBlitzLicenseLocked || isKontrolLicenseLocked) ? 'QR/PREM REQ' : isBlitzLocked ? (isBlitzDepleted ? 'MAX 2 USED' : isBlitzCooldown ? `CD ${myCharacter.blitzCooldown}T` : !isBlitzHpEligible ? 'HP ≤ 50' : 'NEED 5 ET') : isKontrolLocked ? (isKontrolDepleted ? 'MAX 2 USED' : isKontrolCooldown ? `CD ${myCharacter.kontrolCooldown}T` : 'NEED 3 ET') : 'DEPLETED'}
                                             </span>
                                           ) : (
                                             <span style={{ fontWeight: 'bold', fontSize: '0.85rem' }}>{atkData.isWild ? 'WILD' : `${atkData.ap} AP`}</span>
@@ -8105,14 +8118,15 @@ export default function KontrolaArena() {
 
                       const selMoveUpper = (selectedCharacterAttack || '').toUpperCase();
                       const isPurchasedOrScanned = Boolean(myCharacter?.isUnlocked || myCharacter?.purchased || (myCharacter?.characterCardMoves?.length > 10));
-                      const isSelBlitzLocked = selMoveUpper.includes('BLITZ') && (!myHand.some(c => getSafeCardName(c).toUpperCase().includes('BLITZ')) || (myCharacter?.hp || 0) > 50 || !isPurchasedOrScanned);
-                      const isSelKontrolLocked = selMoveUpper.includes('KONTROL') && (!myHand.some(c => getSafeCardName(c).toUpperCase().includes('KONTROL')) || !isPurchasedOrScanned);
+                      const isSpecialEnabled = Boolean(gameState?.isPremium || isPurchasedOrScanned);
+                      const isSelBlitzLocked = selMoveUpper.includes('BLITZ') && (!isSpecialEnabled || (myCharacter?.hp || 0) > 50 || (myCharacter?.energyTokens || 0) < 5 || (myCharacter?.blitzCooldown || 0) > 0 || (myCharacter?.blitzUsesLeft ?? 2) <= 0);
+                      const isSelKontrolLocked = selMoveUpper.includes('KONTROL') && (!isSpecialEnabled || (myCharacter?.energyTokens || 0) < 3 || (myCharacter?.kontrolCooldown || 0) > 0 || (myCharacter?.kontrolUsesLeft ?? 2) <= 0);
                       const isSelMoveLocked = isSelBlitzLocked || isSelKontrolLocked;
 
                       const isCtaDisabled = !isMyTurn || !selectedActionCard || isCtaCardLocked || isSelMoveLocked || (
                         getSafeCardType(selectedActionCard) === 'ATTACK' &&
                         !['BLITZ', 'LIGHTNING', 'FIRE FLAME', 'VAMPIRE', 'DRAIN', 'BOOMERANG', 'MISDIRECT'].some(kw => selCardUpper.includes(kw)) &&
-                        (!selectedCharacterAttack || !selectedTargetId)
+                        (!selectedCharacterAttack || (!selectedTargetId && !selMoveUpper.includes('BLITZ')))
                       ) || (selCardUpper.includes('BACK STAB') && (!selectedTargetId || !selectedCharacterAttack)) ||
                       (['POISON', 'SLEEPY', 'FREEZE', 'X-CHANGE', 'KONTROL', 'SOUL ALLIANCE', 'DRAIN', 'VAMPIRE', 'MISDIRECT', 'LIGHTNING', 'FIRE FLAME'].some(kw => selCardUpper.includes(kw)) && !selectedTargetId) ||
                       (selCardUpper.includes('REVIVE') && (myCharacter?.hp || 0) > 0 && !selectedTargetId) ||

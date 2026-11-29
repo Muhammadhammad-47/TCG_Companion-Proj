@@ -1000,6 +1000,92 @@ export default function CardActionModal({
                   </div>
                 )}
 
+                {/* Special Character Abilities: Kontrol & Saigo No Blitz */}
+                {!isZombie && (onOpenKontrol || onOpenBlitz) && (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {onOpenKontrol && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const canUseSpecial = Boolean(activePlayer.isUnlocked || activePlayer.purchased || (activePlayer.characterCardMoves?.length > 10));
+                          if (!canUseSpecial) {
+                            setErrorMsg('🔒 No Saigo Blitz and Kontrol is only available through digital purchase or through QR Code system!');
+                            return;
+                          }
+                          if ((activePlayer.kontrolUsesLeft ?? 2) <= 0) {
+                            setErrorMsg('Kontrol limit reached (Max 2/match).');
+                            return;
+                          }
+                          if ((activePlayer.kontrolCooldown || 0) > 0) {
+                            setErrorMsg(`Kontrol on cooldown (${activePlayer.kontrolCooldown} turn(s) remaining).`);
+                            return;
+                          }
+                          if ((activePlayer.energyTokens || 0) < 3) {
+                            setErrorMsg(`Kontrol requires 3 ET (you have ${activePlayer.energyTokens || 0} ET).`);
+                            return;
+                          }
+                          onOpenKontrol(activePlayer, targetPlayer?.id || null, null);
+                          onClose();
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: '140px',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          background: 'rgba(168, 85, 247, 0.16)',
+                          border: '1px solid rgba(168, 85, 247, 0.5)',
+                          color: '#e9d5ff',
+                          fontSize: '0.78rem',
+                          fontWeight: 'bold',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        🧠 KONTROL (3 ET){(activePlayer.kontrolCooldown || 0) > 0 ? ` • CD ${activePlayer.kontrolCooldown}T` : ''}
+                      </button>
+                    )}
+                    {onOpenBlitz && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const canUseSpecial = Boolean(activePlayer.isUnlocked || activePlayer.purchased || (activePlayer.characterCardMoves?.length > 10));
+                          if (!canUseSpecial) {
+                            setErrorMsg('🔒 No Saigo Blitz and Kontrol is only available through digital purchase or through QR Code system!');
+                            return;
+                          }
+                          if ((activePlayer.blitzUsesLeft ?? 2) <= 0) {
+                            setErrorMsg('Saigo No Blitz limit reached (Max 2/match).');
+                            return;
+                          }
+                          if ((activePlayer.hp || 0) >= 50) {
+                            setErrorMsg('Saigo No Blitz requires HP < 50.');
+                            return;
+                          }
+                          if ((activePlayer.energyTokens || 0) < 5) {
+                            setErrorMsg(`Saigo No Blitz requires 5 ET (you have ${activePlayer.energyTokens || 0} ET).`);
+                            return;
+                          }
+                          onOpenBlitz(activePlayer, null);
+                          onClose();
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: '140px',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          background: 'rgba(239, 68, 68, 0.16)',
+                          border: '1px solid rgba(239, 68, 68, 0.5)',
+                          color: '#fecaca',
+                          fontSize: '0.78rem',
+                          fontWeight: 'bold',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ⚡ SAIGO NO BLITZ (5 ET)
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Error message */}
                 {errorMsg && (
                   <div style={{ color: '#ED1E24', background: 'rgba(237, 30, 36, 0.1)', border: '1px solid #ED1E24', padding: '8px 12px', borderRadius: '8px', fontSize: '0.85rem', textAlign: 'center', fontWeight: 'bold' }}>
