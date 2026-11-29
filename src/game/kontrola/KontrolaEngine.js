@@ -552,7 +552,7 @@ export const ACTION_CARDS_PREMIUM = [
   { name: 'SHIELD SACRED PROTECTION', type: 'DEFENSE', count: 2, costET: 0, desc: 'Negates all status effects of poison, burns, curses, etc for 1 turn.' },
   { name: 'SHIELD ADVANCE +100HP', type: 'DEFENSE', count: 1, costET: 0, desc: '+100 Advanced Shield barrier.' },
   { name: 'SLEEPY X2', type: 'OTHERS', count: 3, costET: 0, desc: 'Target sleeps for 2 turns (You are Asleep).' },
-  { name: 'VAMPIRE LIFE STEAL', type: 'OTHERS', count: 1, costET: 1, desc: 'Steals 1 ET and 10 HP for 3 turns.' },
+  { name: 'VAMPIRE LIFE STEAL', type: 'ATTACK', count: 1, costET: 1, desc: 'On successful attack, steals 1 ET and 10 HP from an opponent of your choice for 3 turns.' },
   { name: 'DRAIN', type: 'ATTACK', count: 2, costET: 1, desc: 'Steals all opponent Energy Tokens.' },
   { name: 'VITALITY GAIN V30', type: 'HEAL', count: 2, costET: 0, desc: '+30 HP vitality surge.' },
   { name: 'VITALITY GAIN V40', type: 'HEAL', count: 2, costET: 0, minLevel: 3, desc: '+40 HP vitality surge or level up to Level 4 (Requires Level 3+).' },
@@ -1228,25 +1228,25 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           log += ` ⚔️ BACK STAB hit! Bypassed all defenses for ${finalDamage} AP damage!`;
         }
       } else if (cardName === 'VAMPIRE LIFE STEAL') {
-        // VAMPIRE LIFE STEAL: Per official rules, steals 1 ET + 10 HP for 3 turns, but only 1 attack per card use
+        // VAMPIRE LIFE STEAL: Must win dice clash. On hit, steals 1 ET + 10 HP immediately (Turn 1) + 2 more turns (3 turns total)
         if (newDefenderState) {
           const stolenHp = Math.min(10, newDefenderState.hp);
           const stolenEt = Math.min(1, newDefenderState.energyTokens || 0);
           newDefenderState.hp = Math.max(0, newDefenderState.hp - stolenHp);
           newDefenderState.energyTokens = Math.max(0, (newDefenderState.energyTokens || 0) - stolenEt);
           newAttackerState.hp = Math.min(newAttackerState.maxHp || 100, newAttackerState.hp + stolenHp);
-          newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolenEt;
-          log += ` 🧛 VAMPIRE LIFE STEAL hit! Stole ${stolenHp} HP and ${stolenEt} ET.`;
+          newAttackerState.energyTokens = Math.min(10, (newAttackerState.energyTokens || 0) + stolenEt);
+          log += ` 🧛 VAMPIRE LIFE STEAL hit! Stole ${stolenHp} HP and ${stolenEt} ET (1/3 turns).`;
 
-          // Apply 3-turn duration to defender for continued drain effect (not additional attacks)
+          // Apply remaining 2-turn duration to defender (3 turns total including hit)
           if (newDefenderState.sacredProtection) {
             log += ` ✨ SHIELD SACRED PROTECTION negated Vampire curse!`;
           } else {
             newDefenderState.vampireStealStack = (newDefenderState.vampireStealStack || 0) + 1;
-            newDefenderState.vampireStealTurnsLeft = 3;
-            newDefenderState.vampireAttackerId = newAttackerState.id || attackerChar?.id || null;
+            newDefenderState.vampireStealTurnsLeft = 2;
+            newDefenderState.vampireAttackerId = newAttackerState.playerId || newAttackerState.id || attackerChar?.id || null;
             newDefenderState.vampireStealActivated = true; // Flag to prevent multiple hits
-            log += ` 🧛 VAMPIRE effect applied for 3 turns! Attacker gains +10 HP/turn and +1 ET/turn.`;
+            log += ` 🧛 VAMPIRE curse active for 2 more turns (3 turns total: -10 HP & -1 ET/turn)!`;
           }
         }
         finalDamage = 0; // Handled directly above
@@ -1544,6 +1544,8 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           log += ` ⚡ Lightning attack was not successful. Nothing happens and game continues (no extra turn awarded). 0 damage taken.`;
         } else if (cardName.includes('FIRE FLAME')) {
           log += ` 🔥 Fire Flame attack was not successful. Opponent is not burned. 0 damage taken.`;
+        } else if (cardName.includes('VAMPIRE')) {
+          log += ` 🧛 Vampire Life Steal attack was not successful. 0 HP and 0 ET stolen.`;
         } else {
           log += ` Defender blocked or dodged the attack! 0 damage taken.`;
         }
@@ -1861,10 +1863,10 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         newAttackerState.energyTokens = Math.min(10, (newAttackerState.energyTokens || 0) + stolenEt);
 
         newDefenderState.vampireStealStack = (newDefenderState.vampireStealStack || 0) + 1;
-        newDefenderState.vampireStealTurnsLeft = 3;
-        newDefenderState.vampireAttackerId = newAttackerState.id || attackerChar?.id || null;
+        newDefenderState.vampireStealTurnsLeft = 2;
+        newDefenderState.vampireAttackerId = newAttackerState.playerId || newAttackerState.id || attackerChar?.id || null;
         newDefenderState.vampireStealActivated = true;
-        log += ` 🧛 VAMPIRE LIFE STEAL activated! Stole ${stolenHp} HP and ${stolenEt} ET. Curse applied for 3 turns (-10 HP, -1 ET/turn)!`;
+        log += ` 🧛 VAMPIRE LIFE STEAL activated! Stole ${stolenHp} HP and ${stolenEt} ET (1/3 turns). Curse active for 2 more turns (-10 HP, -1 ET/turn)!`;
       }
     } else {
       log += ` 🧛 VAMPIRE LIFE STEAL played without target.`;

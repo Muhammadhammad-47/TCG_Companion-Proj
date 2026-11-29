@@ -357,6 +357,8 @@ export default function KontrolaDiceRoller({
         baseAP = cardNameUpper.includes('X2') ? 20 : 10;
       } else if (cardNameUpper.includes('BACK STAB')) {
         baseAP = 35;
+      } else if (cardNameUpper.includes('VAMPIRE')) {
+        baseAP = 10;
       } else if (hasMultiplierDie) {
         const mult = (isAttackX2 && !cardNameUpper.includes('LIGHTNING') && !cardNameUpper.includes('FIRE') && !isPoisonCard) ? perAp * 2 : perAp;
         baseAP = (multiplierDie || 1) * mult;

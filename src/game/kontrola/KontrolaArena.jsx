@@ -3823,8 +3823,10 @@ export default function KontrolaArena() {
 
           // Transfer drained HP and Energy Token back to the Vampire attacker if present
           const vAttackerId = incomingChar.vampireAttackerId;
-          if (vAttackerId && updatedStates[vAttackerId] && !updatedStates[vAttackerId].isDefeated) {
-            const vAttacker = updatedStates[vAttackerId];
+          const vAttacker = vAttackerId
+            ? (updatedStates[vAttackerId] || Object.values(updatedStates).find(c => c && (c.playerId === vAttackerId || c.id === vAttackerId)))
+            : null;
+          if (vAttacker && !vAttacker.isDefeated) {
             vAttacker.hp = Math.min(vAttacker.maxHp || 100, (vAttacker.hp || 0) + vampireDrain);
             vAttacker.energyTokens = Math.min(10, (vAttacker.energyTokens || 0) + vampireETDrain);
           }
@@ -4426,12 +4428,12 @@ export default function KontrolaArena() {
       const isTrap = cardName.includes('BOOMERANG');
       const isDrain = cardName.includes('DRAIN');
       const isBackStab = cardName.includes('BACK STAB');
+      const isVampire = cardName.includes('VAMPIRE');
       const isFullXChange = cardName.includes('X-CHANGE') && cardName.includes('FULL');
-      const isAttack = (selectedActionCard.type === 'ATTACK' || isBackStab || isDrain) && !isTrap;
+      const isAttack = (selectedActionCard.type === 'ATTACK' || isBackStab || isDrain || isVampire) && !isTrap;
       const isAoE = cardName.includes('BLITZ') || (selectedCharacterAttack && selectedCharacterAttack.includes('BLITZ')) || isFullXChange;
       const isLightning = cardName.includes('LIGHTNING');
       const isFire = cardName.includes('FIRE');
-      const isVampire = cardName.includes('VAMPIRE');
       const isMisdirect = cardName.includes('MISDIRECT');
 
       console.log('[playTurn] Card type analysis:', {

@@ -743,9 +743,9 @@ export default function BattleArena({
     let stolenET = 0;
     let stolenHP = 0;
 
-    if (result.isDrain) {
+    if (result.isDrain && !result.isMiss) {
       stolenET = defender.energyTokens || 0;
-    } else if (result.isVampire) {
+    } else if (result.isVampire && !result.isMiss) {
       stolenET = Math.min(1, defender.energyTokens || 0);
       stolenHP = Math.min(10, defender.hp);
     }
