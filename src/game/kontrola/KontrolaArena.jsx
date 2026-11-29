@@ -3657,6 +3657,9 @@ export default function KontrolaArena() {
           pendingAttackX2For = triggerSecondHit ? (attackerKey || actorId) : null;
         } else {
           pendingAttackX2For = null;
+          if (newAttackerState) {
+            newAttackerState.extraTurns = 0;
+          }
           const attackerPlayerId = livingPlayers.includes(attackerKey)
             ? attackerKey
             : (livingPlayers.includes(effectiveActorId) ? effectiveActorId : (livingPlayers.includes(actorId) ? actorId : state.turn));
