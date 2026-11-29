@@ -292,6 +292,33 @@ export const matchConsoleLogService = {
   },
 
   /**
+   * Permanently deletes all console log rows for a specific room_code (DB + localStorage fallback).
+   */
+  async deleteMatchLogsByRoom(roomCode) {
+    if (!roomCode) return { ok: false, error: 'Missing room code' };
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        localStorage.removeItem(`${LOCAL_STORAGE_PREFIX}${roomCode}`);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    if (!supabase) return { ok: true, error: null };
+
+    try {
+      const { error } = await supabase
+        .from('match_console_logs')
+        .delete()
+        .eq('room_code', roomCode);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, error: null };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Failed to delete match logs' };
+    }
+  },
+
+  /**
    * Fetches all match console log rows for Admin Match History aggregation.
    */
   async fetchAllMatchLogRows(limit = 500) {

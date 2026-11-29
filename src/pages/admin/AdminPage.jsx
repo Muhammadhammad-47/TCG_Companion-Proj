@@ -67,6 +67,8 @@ export default function AdminPage() {
   const [activeLogPlayerFilter, setActiveLogPlayerFilter] = useState('ALL');
   const [activeLogLevelFilter, setActiveLogLevelFilter] = useState('ALL');
   const [copiedMatchLogs, setCopiedMatchLogs] = useState(false);
+  const [matchSearchQuery, setMatchSearchQuery] = useState('');
+  const [isDeletingMatchLog, setIsDeletingMatchLog] = useState(false);
 
   // Document-based Knowledge Base (Master: public/Knowledge Base/AI_Breakdowns.txt + Custom Documents)
   const [documents, setDocuments] = useState([]);
@@ -383,6 +385,37 @@ export default function AdminPage() {
       ta.select();
       document.execCommand('copy');
       document.body.removeChild(ta);
+      setCopiedMatchLogs(true);
+      setTimeout(() => setCopiedMatchLogs(false), 2500);
+    }
+  };
+
+  const handleDeleteMatchLogs = async (roomCode) => {
+    if (!roomCode || isDeletingMatchLog) return;
+    const confirmed = window.confirm(`Permanently delete all console logs for room "${roomCode}"? This cannot be undone.`);
+    if (!confirmed) return;
+
+    setIsDeletingMatchLog(true);
+    try {
+      const res = await matchConsoleLogService.deleteMatchLogsByRoom(roomCode);
+      if (!res?.ok) {
+        alert(`Failed to delete logs for ${roomCode}: ${res?.error || 'Unknown error'}`);
+        return;
+      }
+      setMatchLogsByRoom((prev) => {
+        const next = { ...prev };
+        delete next[roomCode];
+        return next;
+      });
+      setMatchHistory((prev) => prev.filter((m) => !(m.isLogOnly && m.room_code === roomCode)));
+      if (selectedMatchLogRoom === roomCode) {
+        setSelectedMatchLogRoom(null);
+        setSelectedMatchLogRows([]);
+      }
+    } finally {
+      setIsDeletingMatchLog(false);
+    }
+  };
       setCopiedMatchLogs(true);
       setTimeout(() => setCopiedMatchLogs(false), 2500);
     }
@@ -1777,44 +1810,123 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    <button
-                      onClick={loadMatches}
-                      style={{
-                        background: 'rgba(255, 255, 255, 0.05)',
-                        border: '1px solid rgba(255, 255, 255, 0.2)',
-                        color: '#fff',
-                        padding: '5px 12px',
-                        borderRadius: '6px',
-                        cursor: 'pointer',
-                        fontSize: '0.78rem',
-                        fontWeight: 'bold',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px'
-                      }}
-                    >
-                      <RefreshCw size={12} className={isMatchesLoading ? 'spin' : ''} /> REFRESH
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <Search size={14} style={{ position: 'absolute', left: '10px', color: 'rgba(255,255,255,0.45)', pointerEvents: 'none' }} />
+                        <input
+                          type="text"
+                          value={matchSearchQuery}
+                          onChange={(e) => setMatchSearchQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && matchSearchQuery.trim()) {
+                              openMatchLogModal(matchSearchQuery.trim().toUpperCase());
+                            }
+                          }}
+                          placeholder="Search room code, player, winner..."
+                          style={{
+                            background: 'rgba(0,0,0,0.45)',
+                            border: '1px solid rgba(255,255,255,0.2)',
+                            color: '#fff',
+                            padding: '7px 28px 7px 32px',
+                            borderRadius: '8px',
+                            fontSize: '0.84rem',
+                            width: '240px',
+                            outline: 'none'
+                          }}
+                        />
+                        {matchSearchQuery && (
+                          <button
+                            onClick={() => setMatchSearchQuery('')}
+                            title="Clear search"
+                            style={{
+                              position: 'absolute',
+                              right: '8px',
+                              background: 'transparent',
+                              border: 'none',
+                              color: 'rgba(255,255,255,0.5)',
+                              cursor: 'pointer',
+                              padding: 0,
+                              display: 'flex',
+                              alignItems: 'center'
+                            }}
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                      {matchSearchQuery.trim().length >= 3 && (
+                        <button
+                          onClick={() => openMatchLogModal(matchSearchQuery.trim().toUpperCase())}
+                          style={{
+                            background: 'rgba(0, 240, 255, 0.14)',
+                            border: '1px solid rgba(0, 240, 255, 0.45)',
+                            color: '#00f0ff',
+                            padding: '7px 12px',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            fontSize: '0.8rem',
+                            fontWeight: 'bold'
+                          }}
+                        >
+                          OPEN ROOM
+                        </button>
+                      )}
+                      <button
+                        onClick={loadMatches}
+                        style={{
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          border: '1px solid rgba(255, 255, 255, 0.2)',
+                          color: '#fff',
+                          padding: '7px 14px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          fontSize: '0.82rem',
+                          fontWeight: 'bold',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px'
+                        }}
+                      >
+                        <RefreshCw size={13} className={isMatchesLoading ? 'spin' : ''} /> REFRESH
+                      </button>
+                    </div>
                   </div>
 
-                  <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '12px', overflow: 'hidden' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 0.9fr 1.6fr 1.8fr 0.8fr 1.1fr', padding: '10px 16px', background: 'var(--bg-deep)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)', fontSize: '0.74rem', color: 'rgba(255,255,255,0.7)', fontWeight: 'bold', letterSpacing: '1px' }}>
+                  <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '12px', overflowX: 'auto' }}>
+                    <div style={{ minWidth: '880px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.95fr 0.85fr 1.5fr 1.9fr 0.75fr 1.7fr', padding: '14px 20px', background: 'var(--bg-deep)', borderBottom: '1px solid rgba(255, 255, 255, 0.12)', fontSize: '0.8rem', color: 'rgba(255,255,255,0.75)', fontWeight: 'bold', letterSpacing: '1px' }}>
                       <span>DATE & TIME</span>
                       <span>ROOM</span>
                       <span>MODE</span>
                       <span>🏆 WINNER</span>
                       <span>PLAYERS</span>
                       <span style={{ textAlign: 'right' }}>AWARDED</span>
-                      <span style={{ textAlign: 'right' }}>CONSOLE LOGS</span>
+                      <span style={{ textAlign: 'right' }}>ACTIONS</span>
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      {matchHistory.length === 0 ? (
-                        <div style={{ padding: '36px', textAlign: 'center', color: 'rgba(255,255,255,0.4)', fontSize: '0.88rem' }}>
-                          No matches recorded yet. Completed duels in Kontrola Arena will automatically populate here!
-                        </div>
-                      ) : (
-                        matchHistory.map((m) => {
+                      {(() => {
+                        const q = matchSearchQuery.trim().toLowerCase();
+                        const filteredMatches = q
+                          ? matchHistory.filter((m) => {
+                              const roomStr = String(m.room_code || '').toLowerCase();
+                              const winnerStr = String(m.winner_name || '').toLowerCase();
+                              const playersStr = Array.isArray(m.player_names) ? m.player_names.join(' ').toLowerCase() : '';
+                              return roomStr.includes(q) || winnerStr.includes(q) || playersStr.includes(q);
+                            })
+                          : matchHistory;
+
+                        if (filteredMatches.length === 0) {
+                          return (
+                            <div style={{ padding: '42px', textAlign: 'center', color: 'rgba(255,255,255,0.45)', fontSize: '0.94rem' }}>
+                              {q
+                                ? `No matches found for "${matchSearchQuery.trim()}". Click "OPEN ROOM" to check the database directly.`
+                                : 'No matches recorded yet. Completed duels in Kontrola Arena will automatically populate here!'}
+                            </div>
+                          );
+                        }
+
+                        return filteredMatches.map((m, idx) => {
                           const logCount = (matchLogsByRoom[m.room_code] || []).length;
                           return (
                             <div
@@ -1823,38 +1935,41 @@ export default function AdminPage() {
                               onClick={() => openMatchLogModal(m.room_code)}
                               style={{
                                 display: 'grid',
-                                gridTemplateColumns: '1.4fr 1fr 0.9fr 1.6fr 1.8fr 0.8fr 1.1fr',
+                                gridTemplateColumns: '1.5fr 0.95fr 0.85fr 1.5fr 1.9fr 0.75fr 1.7fr',
                                 alignItems: 'center',
-                                padding: '10px 16px',
-                                borderBottom: '1px solid rgba(255,255,255,0.06)',
-                                fontSize: '0.82rem',
+                                gap: '10px',
+                                padding: '16px 20px',
+                                minHeight: '60px',
+                                background: idx % 2 === 1 ? 'rgba(255,255,255,0.02)' : 'transparent',
+                                borderBottom: '1px solid rgba(255,255,255,0.08)',
+                                fontSize: '0.9rem',
                                 cursor: 'pointer'
                               }}
                             >
-                              <span style={{ color: '#CBD5E1', fontSize: '0.78rem' }}>
+                              <span style={{ color: '#CBD5E1', fontSize: '0.86rem', lineHeight: 1.35 }}>
                                 {new Date(m.created_at).toLocaleString()}
                               </span>
-                              <span style={{ color: 'var(--neon-gold, #FBC80D)', fontFamily: 'monospace', fontWeight: 'bold' }}>
+                              <span style={{ color: 'var(--neon-gold, #FBC80D)', fontFamily: 'monospace', fontWeight: 'bold', fontSize: '0.98rem', letterSpacing: '0.5px' }}>
                                 {m.room_code || 'ARENA'}
                               </span>
                               <span>
-                                <span style={{ background: 'rgba(251, 200, 13, 0.1)', color: 'var(--neon-gold, #FBC80D)', padding: '2px 6px', borderRadius: '4px', fontSize: '0.7rem', textTransform: 'uppercase' }}>
+                                <span style={{ background: 'rgba(251, 200, 13, 0.12)', color: 'var(--neon-gold, #FBC80D)', padding: '4px 8px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 'bold', textTransform: 'uppercase' }}>
                                   {m.game_mode || 'kontrola'}
                                 </span>
                               </span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <Crown size={14} color="var(--neon-gold, #FBC80D)" />
-                                <strong style={{ color: m.isLogOnly ? '#94a3b8' : 'var(--neon-gold, #FBC80D)', fontFamily: 'var(--font-display, "Bebas Neue", sans-serif)', fontSize: '0.92rem' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                                <Crown size={16} color="var(--neon-gold, #FBC80D)" style={{ flexShrink: 0 }} />
+                                <strong style={{ color: m.isLogOnly ? '#94a3b8' : 'var(--neon-gold, #FBC80D)', fontFamily: 'var(--font-display, "Bebas Neue", sans-serif)', fontSize: '1.05rem', letterSpacing: '0.5px' }}>
                                   {m.winner_name || 'Unknown / Draw'}
                                 </strong>
                               </div>
-                              <span style={{ color: '#cbd5e1', fontSize: '0.78rem' }}>
+                              <span style={{ color: '#e2e8f0', fontSize: '0.88rem', lineHeight: 1.35 }}>
                                 {Array.isArray(m.player_names) && m.player_names.length > 0 ? m.player_names.filter(Boolean).join(' vs ') : '2 Players'}
                               </span>
-                              <span style={{ textAlign: 'right', fontWeight: 'bold', color: '#39ff14' }}>
+                              <span style={{ textAlign: 'right', fontWeight: 'bold', color: '#39ff14', fontSize: '0.92rem' }}>
                                 {m.isLogOnly ? '—' : `+${m.crystals_awarded || 1} 💎`}
                               </span>
-                              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
@@ -1863,25 +1978,50 @@ export default function AdminPage() {
                                   style={{
                                     background: logCount > 0 ? 'rgba(0, 240, 255, 0.14)' : 'rgba(255, 255, 255, 0.06)',
                                     border: logCount > 0 ? '1px solid rgba(0, 240, 255, 0.45)' : '1px solid rgba(255, 255, 255, 0.15)',
-                                    color: logCount > 0 ? '#00f0ff' : 'rgba(255,255,255,0.65)',
-                                    padding: '4px 10px',
-                                    borderRadius: '6px',
+                                    color: logCount > 0 ? '#00f0ff' : 'rgba(255,255,255,0.75)',
+                                    padding: '7px 12px',
+                                    borderRadius: '7px',
                                     cursor: 'pointer',
-                                    fontSize: '0.72rem',
+                                    fontSize: '0.78rem',
                                     fontWeight: 'bold',
                                     display: 'inline-flex',
                                     alignItems: 'center',
-                                    gap: '5px'
+                                    gap: '6px'
                                   }}
                                 >
-                                  <FileText size={12} />
+                                  <FileText size={14} />
                                   <span>{logCount > 0 ? `LOGS (${logCount})` : 'OPEN LOGS'}</span>
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteMatchLogs(m.room_code);
+                                  }}
+                                  disabled={isDeletingMatchLog}
+                                  title={`Permanently delete logs for ${m.room_code}`}
+                                  style={{
+                                    background: 'rgba(255, 42, 85, 0.14)',
+                                    border: '1px solid rgba(255, 42, 85, 0.45)',
+                                    color: '#ff6b8f',
+                                    padding: '7px 10px',
+                                    borderRadius: '7px',
+                                    cursor: isDeletingMatchLog ? 'not-allowed' : 'pointer',
+                                    fontSize: '0.78rem',
+                                    fontWeight: 'bold',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px'
+                                  }}
+                                >
+                                  <Trash2 size={14} />
+                                  <span>DELETE</span>
                                 </button>
                               </div>
                             </div>
                           );
-                        })
-                      )}
+                        });
+                      })()}
+                    </div>
                     </div>
                   </div>
 
@@ -1944,6 +2084,27 @@ export default function AdminPage() {
                             >
                               {copiedMatchLogs ? <Check size={14} /> : <Play size={14} fill="currentColor" />}
                               <span>{copiedMatchLogs ? 'ALL LOGS COPIED!' : 'COPY ALL LOGS'}</span>
+                            </button>
+                            <button
+                              onClick={() => handleDeleteMatchLogs(selectedMatchLogRoom)}
+                              disabled={isDeletingMatchLog}
+                              title="Permanently delete this room's match logs"
+                              style={{
+                                background: 'rgba(255, 42, 85, 0.16)',
+                                color: '#ff6b8f',
+                                border: '1px solid rgba(255, 42, 85, 0.5)',
+                                padding: '8px 12px',
+                                borderRadius: '8px',
+                                cursor: isDeletingMatchLog ? 'not-allowed' : 'pointer',
+                                fontWeight: 'bold',
+                                fontSize: '0.78rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px'
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              <span>{isDeletingMatchLog ? 'DELETING...' : 'DELETE PERMANENTLY'}</span>
                             </button>
                             <button
                               onClick={() => setSelectedMatchLogRoom(null)}
@@ -2050,10 +2211,12 @@ export default function AdminPage() {
                                         <div
                                           key={idx}
                                           style={{
-                                            color: entry.level === 'ERROR' ? '#ff6b6b' : entry.level === 'WARN' ? '#fbbf24' : '#cbd5e1',
+                                            color: entry.level === 'ERROR' ? '#ff6b6b' : entry.level === 'WARN' ? '#fbbf24' : '#e2e8f0',
                                             whiteSpace: 'pre-wrap',
                                             wordBreak: 'break-word',
-                                            padding: '2px 0'
+                                            padding: '4px 0',
+                                            fontSize: '0.84rem',
+                                            lineHeight: 1.5
                                           }}
                                         >
                                           <span style={{ color: 'rgba(255,255,255,0.4)' }}>[{entry.ts ? new Date(entry.ts).toLocaleTimeString() : '--:--:--'}]</span>{' '}
