@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Heart, X } from 'lucide-react';
-import { soundFX } from '../utils/audio';
 
 export default function ReviveModal({
   isOpen,
@@ -27,11 +26,7 @@ export default function ReviveModal({
           if (onRejectRef.current) onRejectRef.current();
           return 0;
         }
-        const next = prev - 1;
-        if (next >= 1 && next <= 3) {
-          soundFX.playCountdown?.(next);
-        }
-        return next;
+        return prev - 1;
       });
     }, 1000);
 

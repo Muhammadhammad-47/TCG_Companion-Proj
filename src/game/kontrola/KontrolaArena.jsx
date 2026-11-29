@@ -766,11 +766,7 @@ export default function KontrolaArena() {
           clearInterval(timer);
           return 0;
         }
-        const next = prev - 1;
-        if (next >= 1 && next <= 3 && gameState?.turn === playerIdRef.current) {
-          soundFX.playCountdown?.(next);
-        }
-        return next;
+        return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
@@ -933,11 +929,7 @@ export default function KontrolaArena() {
             }
             return 0;
           }
-          const next = prev - 1;
-          if (next >= 1 && next <= 3 && gameState.activeDefenseState?.targetId === playerIdRef.current) {
-            soundFX.playCountdown?.(next);
-          }
-          return next;
+          return prev - 1;
         });
       }, 1000);
     }

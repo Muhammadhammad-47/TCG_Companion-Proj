@@ -183,8 +183,8 @@ export function CanvasPipDie({ value = 1, theme = 'red', isRolling = false, size
           boxShadow: isRolling
             ? '0 0 25px #FBC80D'
             : isRed
-            ? '0 0 12px rgba(0, 0, 0, 0.6)'
-            : '0 0 14px rgba(255, 224, 102, 0.25)',
+              ? '0 0 12px rgba(0, 0, 0, 0.6)'
+              : '0 0 14px rgba(255, 224, 102, 0.25)',
           animation: isRolling ? 'diceWobble 0.2s infinite ease-in-out' : 'none'
         }}
       />
@@ -201,8 +201,8 @@ export function CanvasPipDie({ value = 1, theme = 'red', isRolling = false, size
 
 export default function KontrolaDiceRoller({
   combatData,
-  onCombatComplete = () => {},
-  onClose = () => {},
+  onCombatComplete = () => { },
+  onClose = () => { },
   precalculatedRolls,
   isAttacker = true,
   isDefender = false,
@@ -231,7 +231,7 @@ export default function KontrolaDiceRoller({
     console.error('[KontrolaDiceRoller] ERROR: combatData is null/undefined!');
     return null;
   }
-  
+
   useEffect(() => {
     console.log('[KontrolaDiceRoller] Component mounted with combatData:', {
       hasAttacker: !!combatData?.attacker,
@@ -246,20 +246,20 @@ export default function KontrolaDiceRoller({
       isHost,
       allPropsValid: !![combatData?.attacker, combatData?.defender, combatData?.actionCard].every(p => p)
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  
+
   const { attacker, defender, actionCard, attackSelectionName, attackerPlayerName, defenderPlayerName } = combatData || {};
   const resolvedCardName = typeof actionCard === 'string' ? actionCard : (actionCard?.name || '');
-  
+
   // CRITICAL FIX: Ensure these NEVER become undefined to prevent minification variable errors
-  const defChar = defender || { 
-    name: defenderPlayerName || 'Defender', 
+  const defChar = defender || {
+    name: defenderPlayerName || 'Defender',
     hp: 100,
     energyTokens: 5
   };
-  const atkChar = attacker || { 
-    name: attackerPlayerName || 'Attacker', 
+  const atkChar = attacker || {
+    name: attackerPlayerName || 'Attacker',
     hp: 100,
     energyTokens: 5
   };
@@ -319,15 +319,15 @@ export default function KontrolaDiceRoller({
   const charKey = String(rawCharKey).toLowerCase();
   const charTemplate = KONTROLA_CHARACTERS[charKey] || Object.values(KONTROLA_CHARACTERS).find(c => c.name?.toLowerCase() === atkChar?.name?.toLowerCase());
   const attackNameUpper = (attackSelectionName || '').toUpperCase();
-  const selectedAttackInfo = atkChar?.attacks?.[attackSelectionName] 
-    || charTemplate?.attacks?.[attackSelectionName] 
+  const selectedAttackInfo = atkChar?.attacks?.[attackSelectionName]
+    || charTemplate?.attacks?.[attackSelectionName]
     || Object.entries(atkChar?.attacks || {}).find(([k]) => k.toUpperCase() === attackNameUpper)?.[1]
     || Object.entries(charTemplate?.attacks || {}).find(([k]) => k.toUpperCase() === attackNameUpper)?.[1]
     || (atkChar?.characterCardMoves || []).find(m => (m.name || '').toUpperCase() === attackNameUpper);
   const hasMultiplierDie = Boolean(
     (selectedAttackInfo && (
-      selectedAttackInfo.dice > 0 || 
-      selectedAttackInfo.type === 'dice_mult' || 
+      selectedAttackInfo.dice > 0 ||
+      selectedAttackInfo.type === 'dice_mult' ||
       Boolean(selectedAttackInfo.multiplier) ||
       attackNameUpper.includes(' PER ')
     )) ||
@@ -387,9 +387,9 @@ export default function KontrolaDiceRoller({
       const isLightningWeakness = isZombieDef || defWeakness.includes('lightning') || defWeakness.includes('lighting');
       const isMagicWeakness = !isZombieDef && (defWeakness.includes('magic') || ['chynaman', 'chyna', 'bee', 'poochi', 'pooch', 'queeny'].some(k => defCharKey.includes(k)));
       const attackElem = selectedAttackInfo?.element || (cardNameUpper.includes('FIRE') ? 'Fire' : (cardNameUpper.includes('LIGHTNING') || cardNameUpper.includes('LIGHTING')) ? 'Lightning' : isPoisonCard ? 'Poison' : 'Physical');
-      const isMagicAndPoisonAtk = (attackElem && (attackElem.includes('&') || attackElem.toLowerCase().includes('and')) && attackElem.toLowerCase().includes('magic') && attackElem.toLowerCase().includes('poison')) || 
-        attackNameUpper.includes('POPPERS') || 
-        attackNameUpper.includes('BOMBA') || 
+      const isMagicAndPoisonAtk = (attackElem && (attackElem.includes('&') || attackElem.toLowerCase().includes('and')) && attackElem.toLowerCase().includes('magic') && attackElem.toLowerCase().includes('poison')) ||
+        attackNameUpper.includes('POPPERS') ||
+        attackNameUpper.includes('BOMBA') ||
         attackNameUpper.includes('SNATCHER');
       const isInitialAttack = !cardNameUpper.includes('2ND HIT') && !cardNameUpper.includes('SECOND HIT');
 
@@ -478,15 +478,15 @@ export default function KontrolaDiceRoller({
     if (isApplyingResult) return;
     setIsApplyingResult(true);
 
-    const finalAtkRolls = activeAtkDice 
-      || precalculatedRolls?.attackerRoll?.rolls 
-      || combatData?.precalculatedRolls?.attackerRoll?.rolls 
+    const finalAtkRolls = activeAtkDice
+      || precalculatedRolls?.attackerRoll?.rolls
+      || combatData?.precalculatedRolls?.attackerRoll?.rolls
       || [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1];
     const finalAtkTotal = finalAtkRolls[0] + finalAtkRolls[1];
 
-    const finalDefRolls = activeDefDice 
-      || precalculatedRolls?.defenderRoll?.rolls 
-      || combatData?.precalculatedRolls?.defenderRoll?.rolls 
+    const finalDefRolls = activeDefDice
+      || precalculatedRolls?.defenderRoll?.rolls
+      || combatData?.precalculatedRolls?.defenderRoll?.rolls
       || [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1];
     const finalDefTotal = finalDefRolls[0] + finalDefRolls[1];
 
@@ -519,7 +519,7 @@ export default function KontrolaDiceRoller({
     setDefenderFateCard(false);
     setAttackerDoubleOnes(false);
     setDefenderDoubleOnes(false);
-    
+
     if (onTriggerRoll) {
       onTriggerRoll(null, true); // Signal reroll reset to parent
     }
@@ -643,7 +643,7 @@ export default function KontrolaDiceRoller({
 
   // 15-Second safety auto-roll countdown to prevent combat stalling
   const autoRollRef = useRef({});
-  
+
   // Keep refs up to date without triggering useEffect re-runs
   useEffect(() => {
     autoRollRef.current = {
@@ -661,7 +661,7 @@ export default function KontrolaDiceRoller({
         if (prev <= 1) {
           clearInterval(timer);
           const refs = autoRollRef.current;
-          
+
           if (refs.phase === 'clash') {
             if (!refs.hasAttackerRolled) {
               // Only attacker rolls; host only rolls as fallback if not the defender
@@ -682,11 +682,7 @@ export default function KontrolaDiceRoller({
           }
           return 0;
         }
-        const next = prev - 1;
-        if (next >= 1 && next <= 3) {
-          soundFX.playCountdown?.(next);
-        }
-        return next;
+        return prev - 1;
       });
     }, 1000);
 
@@ -1431,21 +1427,21 @@ export default function KontrolaDiceRoller({
                 background: isTie
                   ? 'rgba(251, 200, 13, 0.12)'
                   : atkWon
-                  ? 'rgba(251, 200, 13, 0.12)'
-                  : 'rgba(255, 42, 85, 0.12)',
+                    ? 'rgba(251, 200, 13, 0.12)'
+                    : 'rgba(255, 42, 85, 0.12)',
                 border: isTie
                   ? '2px solid var(--neon-gold)'
                   : atkWon
-                  ? '2px solid var(--neon-cyan)'
-                  : '2px solid #ff2a55',
+                    ? '2px solid var(--neon-cyan)'
+                    : '2px solid #ff2a55',
                 borderRadius: '16px',
                 padding: '20px 28px',
                 textAlign: 'center',
                 boxShadow: isTie
                   ? '0 0 30px rgba(251, 200, 13, 0.25)'
                   : atkWon
-                  ? '0 0 30px rgba(251, 200, 13, 0.25)'
-                  : '0 0 30px rgba(255, 42, 85, 0.25)'
+                    ? '0 0 30px rgba(251, 200, 13, 0.25)'
+                    : '0 0 30px rgba(255, 42, 85, 0.25)'
               }}
             >
               <h3
@@ -1471,8 +1467,8 @@ export default function KontrolaDiceRoller({
                 {isTie
                   ? `Both players rolled ${atkSum}! Stalemate reached. Re-roll the dice to determine who prevails!`
                   : atkWon
-                  ? `Attacker roll (${atkSum}) beat Defender roll (${defSum}). Combat damage will be resolved!`
-                  : `Defender roll (${defSum}) resisted Attacker roll (${atkSum}). Attack deflected!`
+                    ? `Attacker roll (${atkSum}) beat Defender roll (${defSum}). Combat damage will be resolved!`
+                    : `Defender roll (${defSum}) resisted Attacker roll (${atkSum}). Attack deflected!`
                 }
               </p>
 
@@ -1519,24 +1515,24 @@ export default function KontrolaDiceRoller({
                       defCardName.includes('COUNTER')
                         ? '⚔️ DEFENCE - COUNTER BROKEN: Attacker won clash! Counter failed, taking incoming damage.'
                         : defCardName.includes('BOOMERANG')
-                        ? '🪃 BOOMERANG BROKEN: Attacker won clash! Defense failed, taking incoming damage.'
-                        : defCardName.includes('DODGE')
-                        ? '💨 DODGE FAILED: Attacker won clash! Evade failed, taking incoming damage.'
-                        : `🛡️ DEFENSE CARD: ${typeof activeDefenseCard === 'string' ? activeDefenseCard : (activeDefenseCard?.name || '')} active.`
+                          ? '🪃 BOOMERANG BROKEN: Attacker won clash! Defense failed, taking incoming damage.'
+                          : defCardName.includes('DODGE')
+                            ? '💨 DODGE FAILED: Attacker won clash! Evade failed, taking incoming damage.'
+                            : `🛡️ DEFENSE CARD: ${typeof activeDefenseCard === 'string' ? activeDefenseCard : (activeDefenseCard?.name || '')} active.`
                     ) : (
                       defCardName.includes('COUNTER')
                         ? '⚔️ DEFENCE - COUNTER TRIGGERED: 0% Damage Taken & Reflects 25% Back to Attacker!'
                         : defCardName.includes('BOOMERANG')
-                        ? '🪃 BOOMERANG SUCCESS: Reflects 100% Back on Defense Victory & Opponent Skips Turn!'
-                        : defCardName.includes('DODGE')
-                        ? '💨 DODGE SUCCESS: Evaded incoming damage!'
-                        : `🛡️ DEFENSE CARD: ${typeof activeDefenseCard === 'string' ? activeDefenseCard : (activeDefenseCard?.name || '')} is active!`
+                          ? '🪃 BOOMERANG SUCCESS: Reflects 100% Back on Defense Victory & Opponent Skips Turn!'
+                          : defCardName.includes('DODGE')
+                            ? '💨 DODGE SUCCESS: Evaded incoming damage!'
+                            : `🛡️ DEFENSE CARD: ${typeof activeDefenseCard === 'string' ? activeDefenseCard : (activeDefenseCard?.name || '')} is active!`
                     )}
                   </span>
                 </div>
               )}
 
-{/* Doubles Detected Banner */}
+              {/* Doubles Detected Banner */}
               {(attackerFateCard || defenderFateCard) && (
                 <div
                   style={{
@@ -1583,7 +1579,7 @@ export default function KontrolaDiceRoller({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                     <CanvasPipDie value={multiplierDie} theme="red" isRolling={isRollingMultiplier} size={54} />
-                                        <div style={{ textAlign: 'left' }}>
+                    <div style={{ textAlign: 'left' }}>
                       {(() => {
                         const movePerAp = Number(selectedAttackInfo?.ap || selectedAttackInfo?.multiplier || selectedAttackInfo?.baseAP || 4);
                         const total = (multiplierDie || 1) * movePerAp;

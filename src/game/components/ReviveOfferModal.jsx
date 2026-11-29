@@ -36,11 +36,7 @@ export default function ReviveOfferModal({
           }
           return 0;
         }
-        const next = prev - 1;
-        if (next >= 1 && next <= 3) {
-          soundFX.playCountdown?.(next);
-        }
-        return next;
+        return prev - 1;
       });
     }, 1000);
 
