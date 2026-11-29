@@ -8,8 +8,8 @@ export const CARD_VFX_CONFIG = {
   // --------------------------------------------------------------------------
   // 1. ATTACKS, STRIKES & PHYSICAL COMBAT (Theme: Crimson _R / Purple _P)
   // --------------------------------------------------------------------------
-  'ATTACK': { theme: 'crimson', rim: true, shock: false, sunlight: false, embers: false, stars: false },
-  'ATTACK X1': { theme: 'crimson', rim: true, shock: false, sunlight: false, embers: false, stars: false },
+  'ATTACK': { theme: 'none', rim: false, shock: false, sunlight: false, embers: false, stars: false, isFire: false, flames: false },
+  'ATTACK X1': { theme: 'none', rim: false, shock: false, sunlight: false, embers: false, stars: false, isFire: false, flames: false },
   'ATTACK X2': { theme: 'crimson', rim: true, shock: true, sunlight: false, embers: true, stars: false },
   'ATTACK X2 (2ND HIT)': { theme: 'crimson', rim: true, shock: true, sunlight: false, embers: true, stars: false },
   'BACK STAB': { theme: 'void', rim: true, shock: false, sunlight: false, embers: false, stars: false, isVoid: true, shadowTendrils: true },
@@ -252,13 +252,16 @@ export function getCardVFXConfig(cardName = '') {
 
   // Attack / Crimson Strike
   if (upper.includes('ATTACK') || upper.includes('CRIMSON') || upper.includes('STRIKE')) {
+    const isAtkX1 = upper === 'ATTACK' || upper.startsWith('ATTACK X1');
     return {
-      theme: 'crimson',
-      rim: true,
+      theme: isAtkX1 ? 'none' : 'crimson',
+      rim: !isAtkX1,
       shock: upper.includes('X2') || upper.includes('2ND'),
       sunlight: false,
       embers: upper.includes('X2'),
-      stars: false
+      stars: false,
+      isFire: false,
+      flames: false
     };
   }
 

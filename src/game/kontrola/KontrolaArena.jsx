@@ -504,6 +504,10 @@ export default function KontrolaArena() {
   const hasTriggeredEndGameAdRef = useRef(false);
 
   useEffect(() => {
+    if (winner) {
+      setPendingRevivePrompt(null);
+      setActiveCombat(null);
+    }
     if (winner && !hasTriggeredEndGameAdRef.current) {
       hasTriggeredEndGameAdRef.current = true;
       const timer = setTimeout(() => {
@@ -1261,6 +1265,8 @@ export default function KontrolaArena() {
               maxHp: syncedMyChar.maxHp || 100
             });
           } else if (newState?.winner) {
+            setPendingRevivePrompt(null);
+            setActiveCombat(null);
             setWinner(newState.winner);
           } else {
             setWinner(null);
@@ -6997,9 +7003,16 @@ export default function KontrolaArena() {
                 ) : (
                   <button
                     onClick={() => {
+                      if (matchId) {
+                        broadcastLeave(matchId, playerId);
+                        sessionService.clearSession(matchId, playerId);
+                      }
+                      try { localStorage.removeItem('kontrola_current_match'); } catch (e) { }
                       setGameState(null);
                       setMatchId('');
                       setWinner(null);
+                      setPendingRevivePrompt(null);
+                      setActiveCombat(null);
                       navigate('/');
                     }}
                     className="btn-enter-game-cta"
