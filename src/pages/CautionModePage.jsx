@@ -19,8 +19,8 @@ import {
   Radio,
   Shield,
   Sparkles,
-  Flame,
-  Skull
+  QrCode,
+  AlertCircle
 } from 'lucide-react';
 import './CautionModePage.css';
 import { CHARACTERS, getAssetUrl } from '../game/data/characters';
@@ -37,6 +37,8 @@ import {
   verifyCardPurchase
 } from '../services/cautionSessionService';
 import { soundFX } from '../game/utils/audio';
+import { StoreModal } from '../components/StoreModal';
+import QRScannerModal from '../components/QRScannerModal';
 
 export default function CautionModePage() {
   const navigate = useNavigate();
@@ -48,17 +50,21 @@ export default function CautionModePage() {
   const [currentUser, setCurrentUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
 
+  // Purchase & Card Verification State
+  const [isLoadingPurchases, setIsLoadingPurchases] = useState(true);
+  const [ownedCards, setOwnedCards] = useState([]); // Array of char objects the user owns
+  const [selectedCharacterId, setSelectedCharacterId] = useState(null);
+
+  // Modals for purchasing cards or redeeming physical QR codes
+  const [isStoreOpen, setIsStoreOpen] = useState(false);
+  const [isQRScannerOpen, setIsQRScannerOpen] = useState(false);
+
   // --------------------------------------------------------------------------
-  // DIGITAL PLAYER STATE
+  // DIGITAL PLAYER LIVE MATCH STATE
   // --------------------------------------------------------------------------
   const [joinCode, setJoinCode] = useState('');
   const [activeSession, setActiveSession] = useState(null);
-  const [selectedCharacterId, setSelectedCharacterId] = useState('chynaman');
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verificationResult, setVerificationResult] = useState(null); // { verified, reason, unlockedVia }
   const [isJoined, setIsJoined] = useState(false);
-
-  // Player Stats
   const [playerHP, setPlayerHP] = useState(100);
   const [playerET, setPlayerET] = useState(5);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -75,66 +81,86 @@ export default function CautionModePage() {
   const [isCreatingSession, setIsCreatingSession] = useState(false);
   const [hostError, setHostError] = useState(null);
 
-  // Initial Auth Load
+  // --------------------------------------------------------------------------
+  // 1. INITIAL LOAD & SYSTEM PURCHASE VERIFICATION
+  // --------------------------------------------------------------------------
+  const checkAccountPurchases = async (user) => {
+    setIsLoadingPurchases(true);
+    const uid = user?.id || 'guest';
+
+    try {
+      // Query all character licenses for this user
+      const licenses = await characterLicenseService.getAllCharacterLicenses(uid);
+      
+      // Filter ONLY characters where isUnlocked === true (verified purchase or QR unlock)
+      const verified = [];
+      for (const [charId, lic] of Object.entries(licenses)) {
+        if (lic && lic.isUnlocked && CHARACTERS[charId]) {
+          verified.push({
+            ...CHARACTERS[charId],
+            license: lic
+          });
+        }
+      }
+
+      setOwnedCards(verified);
+
+      // If user owns cards, auto-select the first one
+      if (verified.length > 0) {
+        setSelectedCharacterId(prev => prev || verified[0].id);
+        const char = verified[0];
+        setPlayerHP(char.baseHP || 100);
+      } else {
+        setSelectedCharacterId(null);
+      }
+    } catch (err) {
+      console.warn('Error checking account purchases:', err);
+      // Fallback: check sync cache
+      const verified = [];
+      for (const char of Object.values(CHARACTERS)) {
+        const lic = characterLicenseService.getLicenseSync(uid, char.id);
+        if (lic && lic.isUnlocked) {
+          verified.push({ ...char, license: lic });
+        }
+      }
+      setOwnedCards(verified);
+      if (verified.length > 0) {
+        setSelectedCharacterId(verified[0].id);
+        setPlayerHP(verified[0].baseHP || 100);
+      }
+    } finally {
+      setIsLoadingPurchases(false);
+    }
+  };
+
   useEffect(() => {
     let isMounted = true;
-    async function loadUser() {
+    async function loadUserAndVerify() {
       try {
         const u = await authService.getCurrentUser();
-        if (isMounted && u) {
+        if (isMounted) {
           setCurrentUser(u);
-          const prof = await authService.getProfile(u.id);
-          if (isMounted) setUserProfile(prof);
+          if (u) {
+            const prof = await authService.getProfile(u.id);
+            if (isMounted) setUserProfile(prof);
+          }
+          await checkAccountPurchases(u);
         }
       } catch (err) {
         console.warn('Auth check error in CautionMode:', err);
+        if (isMounted) setIsLoadingPurchases(false);
       }
     }
-    loadUser();
+    loadUserAndVerify();
     return () => { isMounted = false; };
   }, []);
 
-  // Update initial HP when character changes
+  // Update initial HP when selected character changes
   useEffect(() => {
-    const char = CHARACTERS[selectedCharacterId] || CHARACTERS.chynaman;
-    setPlayerHP(char.baseHP || 100);
-    setVerificationResult(null);
-  }, [selectedCharacterId]);
-
-  // --------------------------------------------------------------------------
-  // DIGITAL PLAYER: VERIFY PURCHASE & RECOVER CARD
-  // --------------------------------------------------------------------------
-  const handleVerifyCard = async () => {
-    if (!selectedCharacterId) return;
-    setIsVerifying(true);
-    setVerificationResult(null);
-
-    try {
-      soundFX?.playMenuSelect?.();
-    } catch (e) {}
-
-    const uid = currentUser?.id || 'guest';
-    
-    // 1. Check local license cache first
-    const localLic = characterLicenseService.getLicenseSync(uid, selectedCharacterId);
-    
-    // 2. Check remote database verification
-    const remoteCheck = await verifyCardPurchase(currentUser?.id, selectedCharacterId);
-
-    setIsVerifying(false);
-
-    if (remoteCheck.verified || localLic.isUnlocked || localLic.canPlay) {
-      setVerificationResult({
-        verified: true,
-        unlockedVia: remoteCheck.unlockedVia || localLic.unlockedVia || (localLic.isUnlocked ? 'purchased_license' : 'active_quota')
-      });
-    } else {
-      setVerificationResult({
-        verified: false,
-        reason: remoteCheck.reason || 'No valid purchase record found for this card in your account.'
-      });
+    if (selectedCharacterId && CHARACTERS[selectedCharacterId]) {
+      setPlayerHP(CHARACTERS[selectedCharacterId].baseHP || 100);
     }
-  };
+  }, [selectedCharacterId]);
 
   // --------------------------------------------------------------------------
   // DIGITAL PLAYER: JOIN SESSION WITH CODE
@@ -154,7 +180,7 @@ export default function CautionModePage() {
 
       setActiveSession(sess);
       setIsJoined(true);
-      setSyncStatus(`Joined ${sess.session_name || 'Session'}! Auto-sync active.`);
+      setSyncStatus(`Joined ${sess.session_name || 'Session'}! Live score sync active.`);
 
       // Sync initial score
       const char = CHARACTERS[selectedCharacterId] || CHARACTERS.chynaman;
@@ -317,17 +343,15 @@ export default function CautionModePage() {
     }
   };
 
-  const selectedChar = CHARACTERS[selectedCharacterId] || CHARACTERS.chynaman;
-  const uid = currentUser?.id || 'guest';
-  const selectedLic = characterLicenseService.getLicenseSync(uid, selectedCharacterId);
+  const selectedChar = CHARACTERS[selectedCharacterId] || ownedCards[0] || null;
 
   return (
     <div className="caution-container">
-      {/* Background Neon Elements */}
+      {/* Background Ambient Neon */}
       <div className="caution-bg-glow-orange"></div>
       <div className="caution-bg-glow-cyan"></div>
 
-      {/* Top Navigation Bar */}
+      {/* Header */}
       <div className="caution-header">
         <button className="caution-back-btn" onClick={() => navigate('/')}>
           <ArrowLeft size={20} />
@@ -347,7 +371,7 @@ export default function CautionModePage() {
         <div style={{ width: '140px' }}></div>
       </div>
 
-      {/* Wide Mode Switcher */}
+      {/* Mode Switcher Tabs */}
       <div className="caution-tabs">
         <button
           className={`caution-tab-btn ${activeTab === 'player' ? 'active' : ''}`}
@@ -375,190 +399,145 @@ export default function CautionModePage() {
       {/* Main Content Area */}
       <div className="caution-content-area">
         {/* ================================================================== */}
-        {/* TAB 1: DIGITAL PLAYER (CARD RECOVERY & AUTO-SYNC)                  */}
+        {/* TAB 1: DIGITAL PLAYER (RECOVER CARD & HYBRID GAMEPLAY)             */}
         {/* ================================================================== */}
         {activeTab === 'player' && (
           <div className="caution-card">
-            {!verificationResult?.verified ? (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-                  <div>
-                    <h3 style={{ color: '#ffaa33', fontSize: '1.75rem', fontWeight: '900', letterSpacing: '0.8px', margin: 0 }}>
-                      SELECT YOUR PHYSICAL CARD TO RECOVER
-                    </h3>
-                    <p style={{ color: '#94a3b8', fontSize: '1rem', marginTop: '6px' }}>
-                      Forgot your card? The system checks your purchase records to unlock your digital card so you can play with physical opponents.
-                    </p>
-                  </div>
+            {/* 1. Loading State */}
+            {isLoadingPurchases ? (
+              <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+                <RefreshCw size={48} className="spin-icon" color="#ffaa33" style={{ animation: 'spin 1.5s linear infinite' }} />
+                <h3 style={{ color: '#ffaa33', fontSize: '1.6rem', marginTop: '20px' }}>
+                  VERIFYING PURCHASE RECORDS...
+                </h3>
+                <p style={{ color: '#94a3b8', fontSize: '1rem' }}>
+                  Checking your account for registered physical and digital cards.
+                </p>
+              </div>
+            ) : ownedCards.length === 0 ? (
+              /* 2. NO PURCHASE FOUND -> HE CANNOT PLAY (Per GDD Spec) */
+              <div style={{ textAlign: 'center', padding: '50px 30px' }}>
+                <div style={{
+                  width: '90px',
+                  height: '90px',
+                  borderRadius: '50%',
+                  background: 'rgba(239, 68, 68, 0.15)',
+                  border: '2px solid #ef4444',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  margin: '0 auto 24px',
+                  boxShadow: '0 0 30px rgba(239, 68, 68, 0.35)'
+                }}>
+                  <Lock size={44} color="#ef4444" />
                 </div>
 
-                {/* Character Selection Cards Grid */}
-                <div className="caution-char-grid">
-                  {Object.values(CHARACTERS).map((char) => {
-                    const isSelected = selectedCharacterId === char.id;
-                    const lic = characterLicenseService.getLicenseSync(uid, char.id);
+                <h3 style={{ color: '#f87171', fontSize: '2.2rem', fontWeight: '900', letterSpacing: '1px', marginBottom: '12px' }}>
+                  CARD RECOVERY BLOCKED: NO PURCHASE RECORD FOUND
+                </h3>
 
-                    return (
-                      <div
-                        key={char.id}
-                        className={`caution-char-card ${isSelected ? 'selected' : ''}`}
-                        onClick={() => {
-                          soundFX?.playMenuSelect?.();
-                          setSelectedCharacterId(char.id);
-                        }}
-                      >
-                        {/* License Status Badge */}
-                        {lic.isUnlocked ? (
-                          <span className="caution-char-license-badge unlocked">👑 Owned</span>
-                        ) : lic.canPlay ? (
-                          <span className="caution-char-license-badge quota">⚡ Free</span>
-                        ) : (
-                          <span className="caution-char-license-badge locked">🔒 Locked</span>
-                        )}
+                <p style={{ color: '#cbd5e1', maxWidth: '680px', margin: '0 auto 16px', fontSize: '1.1rem', lineHeight: '1.6' }}>
+                  Caution Mode allows players who own a card physically to recover it digitally if they forget it.
+                </p>
 
-                        {/* Character Circular Portrait */}
-                        <div
-                          className="caution-char-avatar-wrap"
-                          style={{
-                            border: `3px solid ${isSelected ? '#ffaa33' : (char.themeColor || '#00f0ff')}`,
-                            boxShadow: isSelected ? `0 0 20px ${char.themeColor || '#ffaa33'}` : 'none'
-                          }}
-                        >
-                          <img
-                            src={getAssetUrl(char.image)}
-                            alt={char.name}
-                            className="caution-char-avatar-img"
-                            onError={(e) => {
-                              e.target.style.display = 'none';
-                            }}
-                          />
-                        </div>
-
-                        <div className="caution-char-name">{char.name}</div>
-                        <div className="caution-char-element-badge" style={{ color: char.themeColor || '#ffaa33' }}>
-                          {char.element || 'Fighter'}
-                        </div>
-                        <div className="caution-char-hp-pill">
-                          {char.baseHP} HP
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1.5px solid rgba(239, 68, 68, 0.4)',
+                  borderRadius: '16px',
+                  padding: '20px',
+                  maxWidth: '680px',
+                  margin: '0 auto 32px',
+                  color: '#fecaca',
+                  fontSize: '0.95rem'
+                }}>
+                  <strong>Purchase Verification Result:</strong> No unlocked physical or digital card licenses were found in this account. Per tournament rules, you cannot enter Caution Mode without a verified card.
                 </div>
 
-                {/* Selected Character Spotlight Showcase */}
-                <div className="caution-spotlight">
-                  <div className="caution-spotlight-art-box">
-                    <img
-                      src={getAssetUrl(selectedChar.image)}
-                      alt={selectedChar.name}
-                      className="caution-spotlight-img"
-                    />
-                  </div>
+                <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    className="caution-cta-btn"
+                    onClick={() => setIsStoreOpen(true)}
+                  >
+                    <ShoppingBag size={22} />
+                    <span>VISIT CARD STORE TO UNLOCK CARDS</span>
+                  </button>
 
-                  <div className="caution-spotlight-info">
-                    <div className="caution-spotlight-title-row">
-                      <div>
-                        <div className="caution-spotlight-name">{selectedChar.name}</div>
-                        <div className="caution-spotlight-sub">"{selectedChar.title}"</div>
-                      </div>
+                  <button
+                    className="caution-secondary-btn"
+                    onClick={() => setIsQRScannerOpen(true)}
+                  >
+                    <QrCode size={22} />
+                    <span>SCAN PHYSICAL CARD QR CODE</span>
+                  </button>
 
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        {selectedLic.isUnlocked ? (
-                          <span className="badge-digital" style={{ background: 'rgba(16, 185, 129, 0.2)', borderColor: '#10b981', color: '#10b981' }}>
-                            👑 License Verified &amp; Owned
-                          </span>
-                        ) : (
-                          <span className="badge-physical">
-                            {selectedLic.canPlay ? `⚡ Free Pass Available (${selectedLic.usesRemaining} left)` : '🔒 Unverified'}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Character Combat Stats */}
-                    <div className="caution-stat-pills-row">
-                      <div className="caution-stat-pill">
-                        <Heart size={18} color="#4ade80" />
-                        <span>Base HP: <strong style={{ color: '#4ade80' }}>{selectedChar.baseHP}</strong></span>
-                      </div>
-                      <div className="caution-stat-pill">
-                        <Shield size={18} color="#38bdf8" />
-                        <span>Innate DP: <strong style={{ color: '#38bdf8' }}>-{selectedChar.defaultDP || 0}</strong></span>
-                      </div>
-                      <div className="caution-stat-pill">
-                        <Zap size={18} color="#facc15" />
-                        <span>Reserve: <strong style={{ color: '#facc15' }}>{selectedChar.baseReserveHP || 0} HP</strong></span>
-                      </div>
-                      <div className="caution-stat-pill">
-                        <Skull size={18} color="#f87171" />
-                        <span>Weakness: <strong style={{ color: '#f87171' }}>{typeof selectedChar.weakness === 'object' ? selectedChar.weakness.type : selectedChar.weakness || 'None'}</strong></span>
-                      </div>
-                    </div>
-
-                    {/* Signature Ability Quote */}
-                    <div style={{
-                      background: 'rgba(255, 255, 255, 0.04)',
-                      borderLeft: `4px solid ${selectedChar.themeColor || '#ffaa33'}`,
-                      padding: '12px 18px',
-                      borderRadius: '0 12px 12px 0'
-                    }}>
-                      <div style={{ fontWeight: '800', color: selectedChar.themeColor || '#ffaa33', fontSize: '0.95rem' }}>
-                        ⚔️ SIGNATURE TECHNIQUE: {selectedChar.signatureMove || 'Super Strike'}
-                      </div>
-                      <div style={{ color: '#cbd5e1', fontSize: '0.88rem', marginTop: '4px' }}>
-                        {selectedChar.signatureDesc || selectedChar.quote || 'Ready for combat.'}
-                      </div>
-                    </div>
-
-                    {/* Verification Failed Warning */}
-                    {verificationResult && !verificationResult.verified && (
-                      <div className="caution-verify-fail">
-                        <Lock size={22} />
-                        <div>
-                          <strong>Card Verification Blocked:</strong> {verificationResult.reason}
-                          <div style={{ fontSize: '0.9rem', marginTop: '4px' }}>
-                            Card recovery requires an active purchase license or physical QR unlock on your account.
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Action Buttons */}
-                    <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '10px' }}>
-                      <button
-                        className="caution-cta-btn"
-                        onClick={handleVerifyCard}
-                        disabled={isVerifying}
-                      >
-                        <ShieldCheck size={22} />
-                        <span>{isVerifying ? 'Checking License Records...' : `VERIFY & RECOVER ${selectedChar.name.toUpperCase()}`}</span>
-                      </button>
-
-                      <button
-                        className="caution-secondary-btn"
-                        onClick={() => {
-                          soundFX?.playMenuSelect?.();
-                          setVerificationResult({ verified: true, unlockedVia: 'solo_calculator' });
-                        }}
-                      >
-                        <span>PLAY SOLO / OFFLINE COUNTER</span>
-                      </button>
-                    </div>
-                  </div>
+                  <button
+                    className="caution-secondary-btn"
+                    onClick={() => checkAccountPurchases(currentUser)}
+                  >
+                    <RefreshCw size={20} />
+                    <span>RE-CHECK PURCHASES</span>
+                  </button>
                 </div>
               </div>
             ) : (
-              /* Step 2: Recovered Digital Card Active Play Screen */
+              /* 3. PURCHASE FOUND -> SHOW RECOVERED DIGITAL CARD & HYBRID GAMEPLAY */
               <div>
                 <div className="caution-verify-success">
-                  <ShieldCheck size={26} />
+                  <ShieldCheck size={28} />
                   <div>
-                    <strong>CARD RECOVERED SUCCESSFULLY!</strong> — Playing digitally as <strong>{selectedChar.name}</strong> ({verificationResult.unlockedVia}).
+                    <strong>PURCHASE VERIFIED!</strong> You own <strong>{ownedCards.length} verified card{ownedCards.length > 1 ? 's' : ''}</strong> in your account. Your digital card is recovered and ready for hybrid play.
                   </div>
                 </div>
 
-                {/* Session Code Join Bar */}
+                {/* If user owns multiple cards, allow picking which one they forgot */}
+                {ownedCards.length > 1 && (
+                  <div style={{ marginBottom: '24px' }}>
+                    <div style={{ fontSize: '1rem', color: '#ffaa33', fontWeight: '800', marginBottom: '12px' }}>
+                      WHICH FORGOTTEN CARD DO YOU WANT TO RECOVER?
+                    </div>
+                    <div className="caution-char-grid" style={{ margin: '0 0 20px 0' }}>
+                      {ownedCards.map(char => {
+                        const isSelected = selectedCharacterId === char.id;
+                        return (
+                          <div
+                            key={char.id}
+                            className={`caution-char-card ${isSelected ? 'selected' : ''}`}
+                            onClick={() => {
+                              soundFX?.playMenuSelect?.();
+                              setSelectedCharacterId(char.id);
+                            }}
+                          >
+                            <span className="caution-char-license-badge unlocked">👑 Verified</span>
+
+                            <div
+                              className="caution-char-avatar-wrap"
+                              style={{
+                                border: `3px solid ${isSelected ? '#ffaa33' : (char.themeColor || '#00f0ff')}`,
+                                boxShadow: isSelected ? `0 0 20px ${char.themeColor || '#ffaa33'}` : 'none'
+                              }}
+                            >
+                              <img
+                                src={getAssetUrl(char.image)}
+                                alt={char.name}
+                                className="caution-char-avatar-img"
+                              />
+                            </div>
+
+                            <div className="caution-char-name">{char.name}</div>
+                            <div className="caution-char-element-badge" style={{ color: char.themeColor || '#ffaa33' }}>
+                              {char.element || 'Fighter'}
+                            </div>
+                            <div className="caution-char-hp-pill">
+                              {char.baseHP} HP
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Session Code Join Bar (To connect with Captain) */}
                 <div style={{
                   background: 'rgba(0, 0, 0, 0.65)',
                   border: '1.5px solid rgba(255, 149, 0, 0.35)',
@@ -575,10 +554,10 @@ export default function CautionModePage() {
                     <Radio size={26} color={isJoined ? '#22c55e' : '#ffaa33'} />
                     <div>
                       <div style={{ fontWeight: '800', fontSize: '1.15rem' }}>
-                        {isJoined ? `Live Synced to Captain's Leaderboard` : "Join Captain's Session (Optional)"}
+                        {isJoined ? `Connected to Captain's Session (Auto-Sync Active)` : "Join Captain's Session with Code"}
                       </div>
                       <div style={{ fontSize: '0.9rem', color: '#94a3b8' }}>
-                        {syncStatus || 'Enter session code shared by your host to auto-sync your HP with other physical players.'}
+                        {syncStatus || 'Enter the 6-character code shared by Captain so your HP syncs automatically to their scoreboard.'}
                       </div>
                     </div>
                   </div>
@@ -616,121 +595,108 @@ export default function CautionModePage() {
                     </div>
                   ) : (
                     <span className="badge-digital" style={{ padding: '8px 16px', fontSize: '0.95rem' }}>
-                      <Sparkles size={16} /> Session #{activeSession?.code} Active
+                      <Sparkles size={16} /> Session #{activeSession?.code} Linked
                     </span>
                   )}
                 </div>
 
-                {/* Recovered Digital Card Tracker */}
-                <div className="caution-recovered-card">
-                  {/* Left Column: Official Wild Card Art */}
-                  <div className="caution-card-preview">
-                    <img
-                      src={getAssetUrl(selectedChar.image)}
-                      alt={selectedChar.name}
-                      className="caution-card-img"
-                    />
-                    <div className="caution-card-name">{selectedChar.name}</div>
-                    <div className="caution-card-title">{selectedChar.title}</div>
-                    <span className="badge-digital">
-                      <Smartphone size={16} /> Recovered Digital Card
-                    </span>
-                  </div>
-
-                  {/* Right Column: Large Score Counter & Combat Controls */}
-                  <div>
-                    <div style={{
-                      background: 'rgba(0, 0, 0, 0.75)',
-                      border: '2.5px solid rgba(255, 149, 0, 0.5)',
-                      borderRadius: '24px',
-                      padding: '36px',
-                      textAlign: 'center',
-                      marginBottom: '28px',
-                      boxShadow: '0 12px 36px rgba(0, 0, 0, 0.8)'
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', color: '#ffaa33' }}>
-                        <Heart size={28} />
-                        <span style={{ fontSize: '1.3rem', fontWeight: '900', letterSpacing: '1px' }}>
-                          CURRENT HIT POINTS (SCORE)
-                        </span>
-                      </div>
-
-                      <div style={{ fontSize: '6rem', fontWeight: '900', color: playerHP <= 25 ? '#ef4444' : '#ffffff', margin: '8px 0', textShadow: '0 0 30px rgba(255,255,255,0.4)' }}>
-                        {playerHP}
-                      </div>
-
-                      <div style={{ fontSize: '1rem', color: '#94a3b8' }}>
-                        Base: {selectedChar.baseHP} HP · Max: {selectedChar.maxHP || 200} HP · DP Reduction: -{selectedChar.defaultDP || 0}
-                      </div>
-
-                      {/* Quick Adjust Buttons */}
-                      <div className="caution-adjust-grid">
-                        <button className="caution-adjust-btn" onClick={() => updateHPAndSync(1)}>+1</button>
-                        <button className="caution-adjust-btn" onClick={() => updateHPAndSync(5)}>+5</button>
-                        <button className="caution-adjust-btn" onClick={() => updateHPAndSync(10)}>+10</button>
-                        <button className="caution-adjust-btn" onClick={() => updateHPAndSync(25)}>+25</button>
-
-                        <button className="caution-adjust-btn minus" onClick={() => updateHPAndSync(-1)}>-1</button>
-                        <button className="caution-adjust-btn minus" onClick={() => updateHPAndSync(-5)}>-5</button>
-                        <button className="caution-adjust-btn minus" onClick={() => updateHPAndSync(-10)}>-10</button>
-                        <button className="caution-adjust-btn minus" onClick={() => updateHPAndSync(-25)}>-25</button>
-                      </div>
+                {/* Recovered Digital Card Display & Interactive Stats */}
+                {selectedChar && (
+                  <div className="caution-recovered-card">
+                    {/* Left Column: Official Wild Card Art */}
+                    <div className="caution-card-preview">
+                      <img
+                        src={getAssetUrl(selectedChar.image)}
+                        alt={selectedChar.name}
+                        className="caution-card-img"
+                      />
+                      <div className="caution-card-name">{selectedChar.name}</div>
+                      <div className="caution-card-title">{selectedChar.title}</div>
+                      <span className="badge-digital" style={{ background: 'rgba(16, 185, 129, 0.2)', borderColor: '#10b981', color: '#10b981' }}>
+                        👑 Recovered Digital Card
+                      </span>
                     </div>
 
-                    {/* Secondary Tracker: Energy Tokens (ET) */}
-                    <div style={{
-                      background: 'rgba(0, 0, 0, 0.55)',
-                      border: '1.5px solid rgba(255, 255, 255, 0.15)',
-                      borderRadius: '18px',
-                      padding: '20px 28px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: '20px'
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                        <Zap size={28} color="#38bdf8" />
-                        <div>
-                          <div style={{ fontWeight: '800', fontSize: '1.15rem', color: '#38bdf8' }}>Energy Tokens (ET)</div>
-                          <div style={{ fontSize: '0.88rem', color: '#94a3b8' }}>Resource for card actions and special moves</div>
+                    {/* Right Column: HP & Controls */}
+                    <div>
+                      <div style={{
+                        background: 'rgba(0, 0, 0, 0.75)',
+                        border: '2.5px solid rgba(255, 149, 0, 0.5)',
+                        borderRadius: '24px',
+                        padding: '36px',
+                        textAlign: 'center',
+                        marginBottom: '28px',
+                        boxShadow: '0 12px 36px rgba(0, 0, 0, 0.8)'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', color: '#ffaa33' }}>
+                          <Heart size={28} />
+                          <span style={{ fontSize: '1.3rem', fontWeight: '900', letterSpacing: '1px' }}>
+                            CURRENT HIT POINTS (SCORE)
+                          </span>
+                        </div>
+
+                        <div style={{ fontSize: '6rem', fontWeight: '900', color: playerHP <= 25 ? '#ef4444' : '#ffffff', margin: '8px 0', textShadow: '0 0 30px rgba(255,255,255,0.4)' }}>
+                          {playerHP}
+                        </div>
+
+                        <div style={{ fontSize: '1rem', color: '#94a3b8' }}>
+                          Base: {selectedChar.baseHP} HP · DP Reduction: -{selectedChar.defaultDP || 0} · Retreat: {selectedChar.retreatTarget || 3}+
+                        </div>
+
+                        {/* Quick Adjust Buttons */}
+                        <div className="caution-adjust-grid">
+                          <button className="caution-adjust-btn" onClick={() => updateHPAndSync(1)}>+1</button>
+                          <button className="caution-adjust-btn" onClick={() => updateHPAndSync(5)}>+5</button>
+                          <button className="caution-adjust-btn" onClick={() => updateHPAndSync(10)}>+10</button>
+                          <button className="caution-adjust-btn" onClick={() => updateHPAndSync(25)}>+25</button>
+
+                          <button className="caution-adjust-btn minus" onClick={() => updateHPAndSync(-1)}>-1</button>
+                          <button className="caution-adjust-btn minus" onClick={() => updateHPAndSync(-5)}>-5</button>
+                          <button className="caution-adjust-btn minus" onClick={() => updateHPAndSync(-10)}>-10</button>
+                          <button className="caution-adjust-btn minus" onClick={() => updateHPAndSync(-25)}>-25</button>
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                        <button
-                          className="caution-btn-round"
-                          onClick={() => setPlayerET(Math.max(0, playerET - 1))}
-                        >
-                          <Minus size={18} />
-                        </button>
-                        <span style={{ fontSize: '1.8rem', fontWeight: '900', minWidth: '40px', textAlign: 'center' }}>
-                          {playerET}
-                        </span>
-                        <button
-                          className="caution-btn-round"
-                          onClick={() => setPlayerET(playerET + 1)}
-                        >
-                          <Plus size={18} />
-                        </button>
+                      {/* Secondary Tracker: Energy Tokens (ET) */}
+                      <div style={{
+                        background: 'rgba(0, 0, 0, 0.55)',
+                        border: '1.5px solid rgba(255, 255, 255, 0.15)',
+                        borderRadius: '18px',
+                        padding: '20px 28px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: '20px'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                          <Zap size={28} color="#38bdf8" />
+                          <div>
+                            <div style={{ fontWeight: '800', fontSize: '1.15rem', color: '#38bdf8' }}>Energy Tokens (ET)</div>
+                            <div style={{ fontSize: '0.88rem', color: '#94a3b8' }}>Resource for character card moves</div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                          <button
+                            className="caution-btn-round"
+                            onClick={() => setPlayerET(Math.max(0, playerET - 1))}
+                          >
+                            <Minus size={18} />
+                          </button>
+                          <span style={{ fontSize: '1.8rem', fontWeight: '900', minWidth: '40px', textAlign: 'center' }}>
+                            {playerET}
+                          </span>
+                          <button
+                            className="caution-btn-round"
+                            onClick={() => setPlayerET(playerET + 1)}
+                          >
+                            <Plus size={18} />
+                          </button>
+                        </div>
                       </div>
                     </div>
-
-                    {/* Switch Card */}
-                    <div style={{ textAlign: 'right' }}>
-                      <button
-                        className="caution-secondary-btn"
-                        onClick={() => {
-                          setVerificationResult(null);
-                          setIsJoined(false);
-                          setActiveSession(null);
-                        }}
-                      >
-                        <RefreshCw size={16} />
-                        <span>Switch or Recover Different Card</span>
-                      </button>
-                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
           </div>
@@ -973,6 +939,33 @@ export default function CautionModePage() {
           </div>
         )}
       </div>
+
+      {/* Store Modal Integration for Purchasing Character Licenses */}
+      {isStoreOpen && (
+        <StoreModal
+          isOpen={true}
+          onClose={() => setIsStoreOpen(false)}
+          userProfile={userProfile}
+          initialTab="characters"
+          onPurchaseComplete={async () => {
+            setIsStoreOpen(false);
+            if (currentUser) await checkAccountPurchases(currentUser);
+          }}
+        />
+      )}
+
+      {/* QR Scanner Modal for Linking Physical Cards */}
+      {isQRScannerOpen && (
+        <QRScannerModal
+          isOpen={true}
+          onClose={() => setIsQRScannerOpen(false)}
+          userId={currentUser?.id}
+          onUnlockSuccess={async () => {
+            setIsQRScannerOpen(false);
+            if (currentUser) await checkAccountPurchases(currentUser);
+          }}
+        />
+      )}
     </div>
   );
 }
