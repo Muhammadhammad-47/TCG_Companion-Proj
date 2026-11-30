@@ -2273,9 +2273,9 @@ export default function KontrolaArena() {
           let turnId = currentState.turn;
           if (turnId === actorId && livingPlayers.length > 1) {
             const currentIdx = livingPlayers.indexOf(actorId);
-            const step = state.turnDirection === 'counter' ? -1 : 1;
-            let nextIdx = (currentIdx + step) % livingPlayers.length;
-            if (nextIdx < 0) nextIdx += livingPlayers.length;
+            const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+            const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+            const nextIdx = (safeIdx + step + livingPlayers.length) % livingPlayers.length;
             turnId = livingPlayers[nextIdx] || livingPlayers[0];
           }
 
@@ -2466,13 +2466,12 @@ export default function KontrolaArena() {
           const pList = currentState.players || [];
           const currentIdx = pList.indexOf(effectiveVictimId);
           const validIdx = currentIdx !== -1 ? currentIdx : pList.indexOf(victimId);
-          const step = state.turnDirection === 'counter' ? -1 : 1;
-          let nextIdx = (validIdx + step) % pList.length;
-          if (nextIdx < 0) nextIdx += pList.length;
+          const safeIdx = validIdx >= 0 ? validIdx : 0;
+          const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+          let nextIdx = (safeIdx + step + pList.length) % pList.length;
           let attempts = 0;
           while (currentState.characterStates?.[pList[nextIdx]]?.isDefeated && attempts < pList.length) {
-            nextIdx = (nextIdx + step) % pList.length;
-            if (nextIdx < 0) nextIdx += pList.length;
+            nextIdx = (nextIdx + step + pList.length) % pList.length;
             attempts++;
           }
           nextTurn = pList[nextIdx] || livingPlayers[0];
@@ -2735,9 +2734,9 @@ export default function KontrolaArena() {
 
         const livingPlayers = (state.players || []).filter(pId => !currentState.characterStates?.[pId]?.isDefeated);
         const currentIdx = livingPlayers.indexOf(currentState.turn);
-        const step = state.turnDirection === 'counter' ? -1 : 1;
-        let nextIdx = (currentIdx + step) % livingPlayers.length;
-        if (nextIdx < 0) nextIdx += livingPlayers.length;
+        const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+        const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+        const nextIdx = livingPlayers.length > 0 ? (safeIdx + step + livingPlayers.length) % livingPlayers.length : 0;
         let nextTurnPlayerId = livingPlayers[nextIdx] || livingPlayers[0];
 
         const logMsg = role === 'attacker'
@@ -2827,9 +2826,9 @@ export default function KontrolaArena() {
         while (actorHand.length > 10) actorHand.pop();
         const livingPlayers = (state.players || []).filter(pId => !currentState.characterStates?.[pId]?.isDefeated);
         const currentIdx = livingPlayers.indexOf(actorId);
-        const step = state.turnDirection === 'counter' ? -1 : 1;
-        let nextIdx = (currentIdx + step) % livingPlayers.length;
-        if (nextIdx < 0) nextIdx += livingPlayers.length;
+        const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+        const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+        const nextIdx = livingPlayers.length > 0 ? (safeIdx + step + livingPlayers.length) % livingPlayers.length : 0;
         let nextTurnPlayerId = livingPlayers[nextIdx] || livingPlayers[0];
         const logMsg = `${actorChar?.name || 'Player'} discarded "${discardedCard?.name || cardName || 'card'}" and drew a new Action Card (only move for this turn).`;
         const nextState = {
