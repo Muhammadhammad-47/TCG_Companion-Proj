@@ -17,10 +17,11 @@ import {
   Zap, 
   Heart, 
   Radio,
-  Shield,
-  Sparkles,
-  QrCode,
-  AlertCircle
+  Shield, 
+  Sparkles, 
+  QrCode, 
+  AlertCircle,
+  Crown
 } from 'lucide-react';
 import './CautionModePage.css';
 import { CHARACTERS, getAssetUrl } from '../game/data/characters';
@@ -84,9 +85,35 @@ export default function CautionModePage() {
   // --------------------------------------------------------------------------
   // 1. INITIAL LOAD & SYSTEM PURCHASE VERIFICATION
   // --------------------------------------------------------------------------
-  const checkAccountPurchases = async (user) => {
+  const checkAccountPurchases = async (user, profileParam = null) => {
     setIsLoadingPurchases(true);
     const uid = user?.id || 'guest';
+    const prof = profileParam || userProfile;
+
+    // Check PRO / Premium / VIP status:
+    // If user has PRO subscription or is admin, all 7 characters are unlocked!
+    const isProOrPremium = Boolean(
+      prof?.is_premium === true ||
+      prof?.is_pro === true ||
+      prof?.is_admin === true ||
+      prof?.role === 'admin' ||
+      prof?.role === 'superadmin'
+    );
+
+    if (isProOrPremium) {
+      const allVerified = Object.values(CHARACTERS).map(char => ({
+        ...char,
+        license: {
+          isUnlocked: true,
+          unlockedVia: prof?.is_premium ? 'PRO Subscription' : 'VIP Admin Pass',
+          canPlay: true
+        }
+      }));
+      setOwnedCards(allVerified);
+      setSelectedCharacterId(prev => prev || allVerified[0].id);
+      setIsLoadingPurchases(false);
+      return;
+    }
 
     try {
       // Query all character licenses for this user
@@ -138,13 +165,14 @@ export default function CautionModePage() {
     async function loadUserAndVerify() {
       try {
         const u = await authService.getCurrentUser();
+        let prof = null;
         if (isMounted) {
           setCurrentUser(u);
           if (u) {
-            const prof = await authService.getProfile(u.id);
+            prof = await authService.getProfile(u.id);
             if (isMounted) setUserProfile(prof);
           }
-          await checkAccountPurchases(u);
+          await checkAccountPurchases(u, prof);
         }
       } catch (err) {
         console.warn('Auth check error in CautionMode:', err);
@@ -488,6 +516,38 @@ export default function CautionModePage() {
                     <strong>PURCHASE VERIFIED!</strong> You own <strong>{ownedCards.length} verified card{ownedCards.length > 1 ? 's' : ''}</strong> in your account. Your digital card is recovered and ready for hybrid play.
                   </div>
                 </div>
+
+                {/* VIP / PRO / Full Roster Unlocked Banner */}
+                {(userProfile?.is_premium || userProfile?.is_pro || userProfile?.is_admin || ownedCards.length === Object.keys(CHARACTERS).length) && (
+                  <div style={{
+                    background: 'linear-gradient(135deg, rgba(251, 200, 13, 0.2) 0%, rgba(157, 78, 221, 0.2) 100%)',
+                    border: '2px solid #FBC80D',
+                    borderRadius: '18px',
+                    padding: '18px 24px',
+                    marginBottom: '24px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '14px',
+                    boxShadow: '0 0 24px rgba(251, 200, 13, 0.3)'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <Crown size={34} color="#FBC80D" />
+                      <div>
+                        <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#FBC80D', letterSpacing: '0.8px' }}>
+                          👑 PRO VIP ALL-ACCESS / FULL ROSTER UNLOCKED
+                        </div>
+                        <div style={{ fontSize: '0.92rem', color: '#f3f4f6', marginTop: '2px' }}>
+                          {userProfile?.is_premium ? 'Active PRO Membership:' : 'Full Roster Owner:'} All 7 Character Cards are fully unlocked and available for instant Digital Recovery!
+                        </div>
+                      </div>
+                    </div>
+                    <span className="badge-digital" style={{ background: '#FBC80D', color: '#000', fontWeight: '900', padding: '8px 16px', fontSize: '0.9rem' }}>
+                      ALL 7 CARDS READY
+                    </span>
+                  </div>
+                )}
 
                 {/* If user owns multiple cards, allow picking which one they forgot */}
                 {ownedCards.length > 1 && (
