@@ -79,6 +79,13 @@ export default function CardActionModal({
     )
   );
 
+  // Computed at component level so JSX onClick callbacks (e.g. Kontrol button) can safely reference it
+  // Uses optional chaining so it is null-safe when no target is selected yet
+  const targetPlayer = selectableTargets.find(p => p.id === targetPlayerId)
+    || selectableTargets.find(p => p.id !== activePlayer.id)
+    || selectableTargets[0]
+    || null;
+
   const handleActionClick = (card) => {
     soundFX.playCard();
     setSelectedInstanceId(card.instanceId);
@@ -119,9 +126,7 @@ export default function CardActionModal({
     }
 
     // Determine target player safely before action-specific checks
-    const targetPlayer = selectableTargets.find(p => p.id === targetPlayerId)
-      || selectableTargets.find(p => p.id !== activePlayer.id)
-      || selectableTargets[0];
+    // targetPlayer is a component-level const (safe for JSX) — no redeclaration needed here
 
     // BACK STAB gate: Only works in 3+ player matches
     if ((currentAction.id === 'backstab' || (currentAction.name || '').toUpperCase().includes('BACK STAB')) && allPlayers.length <= 2) {
