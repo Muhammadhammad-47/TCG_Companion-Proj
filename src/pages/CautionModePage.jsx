@@ -16,7 +16,11 @@ import {
   Trash2, 
   Zap, 
   Heart, 
-  Radio
+  Radio,
+  Shield,
+  Sparkles,
+  Flame,
+  Skull
 } from 'lucide-react';
 import './CautionModePage.css';
 import { CHARACTERS, getAssetUrl } from '../game/data/characters';
@@ -56,7 +60,7 @@ export default function CautionModePage() {
 
   // Player Stats
   const [playerHP, setPlayerHP] = useState(100);
-  const [playerET, setPlayerET] = useState(0);
+  const [playerET, setPlayerET] = useState(5);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState('');
 
@@ -119,10 +123,10 @@ export default function CautionModePage() {
 
     setIsVerifying(false);
 
-    if (remoteCheck.verified || localLic.isUnlocked) {
+    if (remoteCheck.verified || localLic.isUnlocked || localLic.canPlay) {
       setVerificationResult({
         verified: true,
-        unlockedVia: remoteCheck.unlockedVia || localLic.unlockedVia || 'purchased_license'
+        unlockedVia: remoteCheck.unlockedVia || localLic.unlockedVia || (localLic.isUnlocked ? 'purchased_license' : 'active_quota')
       });
     } else {
       setVerificationResult({
@@ -220,7 +224,7 @@ export default function CautionModePage() {
       setCaptainSession(sess);
       await refreshLeaderboard(sess.id);
     } catch (err) {
-      setHostError(`Could not create session: ${err.message}. (Ensure caution_sessions table exists)`);
+      setHostError(`Could not create session: ${err.message}.`);
     } finally {
       setIsCreatingSession(false);
     }
@@ -314,19 +318,25 @@ export default function CautionModePage() {
   };
 
   const selectedChar = CHARACTERS[selectedCharacterId] || CHARACTERS.chynaman;
+  const uid = currentUser?.id || 'guest';
+  const selectedLic = characterLicenseService.getLicenseSync(uid, selectedCharacterId);
 
   return (
     <div className="caution-container">
-      {/* Header */}
+      {/* Background Neon Elements */}
+      <div className="caution-bg-glow-orange"></div>
+      <div className="caution-bg-glow-cyan"></div>
+
+      {/* Top Navigation Bar */}
       <div className="caution-header">
         <button className="caution-back-btn" onClick={() => navigate('/')}>
-          <ArrowLeft size={18} />
-          <span>Exit to Hub</span>
+          <ArrowLeft size={20} />
+          <span>EXIT TO HUB</span>
         </button>
 
         <div className="caution-title-group">
           <div className="caution-title">
-            <AlertTriangle size={28} />
+            <AlertTriangle size={32} />
             <span>SINGLE PLAYER - CAUTION MODE</span>
           </div>
           <div className="caution-subtitle">
@@ -334,151 +344,247 @@ export default function CautionModePage() {
           </div>
         </div>
 
-        <div style={{ width: '120px' }}></div>
+        <div style={{ width: '140px' }}></div>
       </div>
 
-      {/* Tabs */}
+      {/* Wide Mode Switcher */}
       <div className="caution-tabs">
         <button
           className={`caution-tab-btn ${activeTab === 'player' ? 'active' : ''}`}
-          onClick={() => setActiveTab('player')}
+          onClick={() => {
+            soundFX?.playMenuHover?.();
+            setActiveTab('player');
+          }}
         >
-          <Smartphone size={18} />
+          <Smartphone size={22} />
           <span>Digital Card Recovery</span>
         </button>
 
         <button
           className={`caution-tab-btn ${activeTab === 'captain' ? 'active' : ''}`}
-          onClick={() => setActiveTab('captain')}
+          onClick={() => {
+            soundFX?.playMenuHover?.();
+            setActiveTab('captain');
+          }}
         >
-          <Users size={18} />
-          <span>Captain's Live Calculator</span>
+          <Users size={22} />
+          <span>Captain's Live Scoreboard</span>
         </button>
       </div>
 
       {/* Main Content Area */}
       <div className="caution-content-area">
         {/* ================================================================== */}
-        {/* TAB 1: DIGITAL PLAYER (CARD RECOVERY + SCORE SYNC)                 */}
+        {/* TAB 1: DIGITAL PLAYER (CARD RECOVERY & AUTO-SYNC)                  */}
         {/* ================================================================== */}
         {activeTab === 'player' && (
           <div className="caution-card">
-            {/* Step 1: Card Selection & Verification */}
             {!verificationResult?.verified ? (
               <div>
-                <h3 style={{ color: '#ffaa33', marginBottom: '8px', fontSize: '1.4rem' }}>
-                  Step 1: Select Your Physical Card to Recover
-                </h3>
-                <p style={{ color: '#94a3b8', marginBottom: '20px', fontSize: '0.95rem' }}>
-                  If you forgot your physical card, the system will verify your purchase history to allow you to play digitally with your friends.
-                </p>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                  <div>
+                    <h3 style={{ color: '#ffaa33', fontSize: '1.75rem', fontWeight: '900', letterSpacing: '0.8px', margin: 0 }}>
+                      SELECT YOUR PHYSICAL CARD TO RECOVER
+                    </h3>
+                    <p style={{ color: '#94a3b8', fontSize: '1rem', marginTop: '6px' }}>
+                      Forgot your card? The system checks your purchase records to unlock your digital card so you can play with physical opponents.
+                    </p>
+                  </div>
+                </div>
 
-                {/* Character Picker Grid */}
-                <div style={{ 
-                  display: 'grid', 
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', 
-                  gap: '12px',
-                  marginBottom: '24px' 
-                }}>
+                {/* Character Selection Cards Grid */}
+                <div className="caution-char-grid">
                   {Object.values(CHARACTERS).map((char) => {
                     const isSelected = selectedCharacterId === char.id;
+                    const lic = characterLicenseService.getLicenseSync(uid, char.id);
+
                     return (
                       <div
                         key={char.id}
-                        onClick={() => setSelectedCharacterId(char.id)}
-                        style={{
-                          background: isSelected ? 'rgba(255, 149, 0, 0.25)' : 'rgba(0, 0, 0, 0.5)',
-                          border: isSelected ? '2px solid #ffaa33' : '1px solid rgba(255, 255, 255, 0.1)',
-                          borderRadius: '14px',
-                          padding: '12px 8px',
-                          textAlign: 'center',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease'
+                        className={`caution-char-card ${isSelected ? 'selected' : ''}`}
+                        onClick={() => {
+                          soundFX?.playMenuSelect?.();
+                          setSelectedCharacterId(char.id);
                         }}
                       >
-                        <div style={{ fontSize: '2rem', marginBottom: '4px' }}>{char.avatar || '🃏'}</div>
-                        <div style={{ fontWeight: '700', fontSize: '0.9rem', color: isSelected ? '#ffaa33' : '#e2e8f0' }}>
-                          {char.name}
+                        {/* License Status Badge */}
+                        {lic.isUnlocked ? (
+                          <span className="caution-char-license-badge unlocked">👑 Owned</span>
+                        ) : lic.canPlay ? (
+                          <span className="caution-char-license-badge quota">⚡ Free</span>
+                        ) : (
+                          <span className="caution-char-license-badge locked">🔒 Locked</span>
+                        )}
+
+                        {/* Character Circular Portrait */}
+                        <div
+                          className="caution-char-avatar-wrap"
+                          style={{
+                            border: `3px solid ${isSelected ? '#ffaa33' : (char.themeColor || '#00f0ff')}`,
+                            boxShadow: isSelected ? `0 0 20px ${char.themeColor || '#ffaa33'}` : 'none'
+                          }}
+                        >
+                          <img
+                            src={getAssetUrl(char.image)}
+                            alt={char.name}
+                            className="caution-char-avatar-img"
+                            onError={(e) => {
+                              e.target.style.display = 'none';
+                            }}
+                          />
                         </div>
-                        <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                          Base HP: {char.baseHP}
+
+                        <div className="caution-char-name">{char.name}</div>
+                        <div className="caution-char-element-badge" style={{ color: char.themeColor || '#ffaa33' }}>
+                          {char.element || 'Fighter'}
+                        </div>
+                        <div className="caution-char-hp-pill">
+                          {char.baseHP} HP
                         </div>
                       </div>
                     );
                   })}
                 </div>
 
-                {/* Verification Notice */}
-                {verificationResult && !verificationResult.verified && (
-                  <div className="caution-verify-fail">
-                    <Lock size={20} />
-                    <div>
-                      <strong>Card Recovery Blocked:</strong> {verificationResult.reason}
-                      <div style={{ marginTop: '6px', fontSize: '0.85rem' }}>
-                        Need to unlock this card? Visit the in-game Store to obtain a license.
+                {/* Selected Character Spotlight Showcase */}
+                <div className="caution-spotlight">
+                  <div className="caution-spotlight-art-box">
+                    <img
+                      src={getAssetUrl(selectedChar.image)}
+                      alt={selectedChar.name}
+                      className="caution-spotlight-img"
+                    />
+                  </div>
+
+                  <div className="caution-spotlight-info">
+                    <div className="caution-spotlight-title-row">
+                      <div>
+                        <div className="caution-spotlight-name">{selectedChar.name}</div>
+                        <div className="caution-spotlight-sub">"{selectedChar.title}"</div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        {selectedLic.isUnlocked ? (
+                          <span className="badge-digital" style={{ background: 'rgba(16, 185, 129, 0.2)', borderColor: '#10b981', color: '#10b981' }}>
+                            👑 License Verified &amp; Owned
+                          </span>
+                        ) : (
+                          <span className="badge-physical">
+                            {selectedLic.canPlay ? `⚡ Free Pass Available (${selectedLic.usesRemaining} left)` : '🔒 Unverified'}
+                          </span>
+                        )}
                       </div>
                     </div>
+
+                    {/* Character Combat Stats */}
+                    <div className="caution-stat-pills-row">
+                      <div className="caution-stat-pill">
+                        <Heart size={18} color="#4ade80" />
+                        <span>Base HP: <strong style={{ color: '#4ade80' }}>{selectedChar.baseHP}</strong></span>
+                      </div>
+                      <div className="caution-stat-pill">
+                        <Shield size={18} color="#38bdf8" />
+                        <span>Innate DP: <strong style={{ color: '#38bdf8' }}>-{selectedChar.defaultDP || 0}</strong></span>
+                      </div>
+                      <div className="caution-stat-pill">
+                        <Zap size={18} color="#facc15" />
+                        <span>Reserve: <strong style={{ color: '#facc15' }}>{selectedChar.baseReserveHP || 0} HP</strong></span>
+                      </div>
+                      <div className="caution-stat-pill">
+                        <Skull size={18} color="#f87171" />
+                        <span>Weakness: <strong style={{ color: '#f87171' }}>{typeof selectedChar.weakness === 'object' ? selectedChar.weakness.type : selectedChar.weakness || 'None'}</strong></span>
+                      </div>
+                    </div>
+
+                    {/* Signature Ability Quote */}
+                    <div style={{
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      borderLeft: `4px solid ${selectedChar.themeColor || '#ffaa33'}`,
+                      padding: '12px 18px',
+                      borderRadius: '0 12px 12px 0'
+                    }}>
+                      <div style={{ fontWeight: '800', color: selectedChar.themeColor || '#ffaa33', fontSize: '0.95rem' }}>
+                        ⚔️ SIGNATURE TECHNIQUE: {selectedChar.signatureMove || 'Super Strike'}
+                      </div>
+                      <div style={{ color: '#cbd5e1', fontSize: '0.88rem', marginTop: '4px' }}>
+                        {selectedChar.signatureDesc || selectedChar.quote || 'Ready for combat.'}
+                      </div>
+                    </div>
+
+                    {/* Verification Failed Warning */}
+                    {verificationResult && !verificationResult.verified && (
+                      <div className="caution-verify-fail">
+                        <Lock size={22} />
+                        <div>
+                          <strong>Card Verification Blocked:</strong> {verificationResult.reason}
+                          <div style={{ fontSize: '0.9rem', marginTop: '4px' }}>
+                            Card recovery requires an active purchase license or physical QR unlock on your account.
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Buttons */}
+                    <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '10px' }}>
+                      <button
+                        className="caution-cta-btn"
+                        onClick={handleVerifyCard}
+                        disabled={isVerifying}
+                      >
+                        <ShieldCheck size={22} />
+                        <span>{isVerifying ? 'Checking License Records...' : `VERIFY & RECOVER ${selectedChar.name.toUpperCase()}`}</span>
+                      </button>
+
+                      <button
+                        className="caution-secondary-btn"
+                        onClick={() => {
+                          soundFX?.playMenuSelect?.();
+                          setVerificationResult({ verified: true, unlockedVia: 'solo_calculator' });
+                        }}
+                      >
+                        <span>PLAY SOLO / OFFLINE COUNTER</span>
+                      </button>
+                    </div>
                   </div>
-                )}
-
-                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                  <button
-                    className="caution-cta-btn"
-                    onClick={handleVerifyCard}
-                    disabled={isVerifying}
-                  >
-                    <ShieldCheck size={20} />
-                    <span>{isVerifying ? 'Verifying Purchase Record...' : `Verify & Recover ${selectedChar.name}`}</span>
-                  </button>
-
-                  <button
-                    className="caution-secondary-btn"
-                    onClick={() => {
-                      // Demo bypass / offline fallback for testing
-                      setVerificationResult({ verified: true, unlockedVia: 'manual_override' });
-                    }}
-                  >
-                    <span>Play Solo / Offline Counter</span>
-                  </button>
                 </div>
               </div>
             ) : (
-              /* Step 2: Recovered Digital Card & Live Controls */
+              /* Step 2: Recovered Digital Card Active Play Screen */
               <div>
                 <div className="caution-verify-success">
-                  <ShieldCheck size={22} />
+                  <ShieldCheck size={26} />
                   <div>
-                    <strong>Card Verified & Recovered!</strong> ({selectedChar.name} · Unlocked via {verificationResult.unlockedVia})
+                    <strong>CARD RECOVERED SUCCESSFULLY!</strong> — Playing digitally as <strong>{selectedChar.name}</strong> ({verificationResult.unlockedVia}).
                   </div>
                 </div>
 
                 {/* Session Code Join Bar */}
                 <div style={{
-                  background: 'rgba(0, 0, 0, 0.5)',
-                  border: '1px solid rgba(255, 149, 0, 0.3)',
-                  borderRadius: '14px',
-                  padding: '16px 20px',
-                  marginBottom: '24px',
+                  background: 'rgba(0, 0, 0, 0.65)',
+                  border: '1.5px solid rgba(255, 149, 0, 0.35)',
+                  borderRadius: '18px',
+                  padding: '20px 28px',
+                  marginBottom: '32px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
-                  gap: '12px'
+                  gap: '16px'
                 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <Radio size={20} color={isJoined ? '#22c55e' : '#ffaa33'} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <Radio size={26} color={isJoined ? '#22c55e' : '#ffaa33'} />
                     <div>
-                      <div style={{ fontWeight: '700', fontSize: '0.95rem' }}>
-                        {isJoined ? `Connected to Captain's Session` : 'Join Captain\'s Live Scoreboard'}
+                      <div style={{ fontWeight: '800', fontSize: '1.15rem' }}>
+                        {isJoined ? `Live Synced to Captain's Leaderboard` : "Join Captain's Session (Optional)"}
                       </div>
-                      <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                        {syncStatus || 'Enter code to auto-sync your HP with Captain\'s calculator'}
+                      <div style={{ fontSize: '0.9rem', color: '#94a3b8' }}>
+                        {syncStatus || 'Enter session code shared by your host to auto-sync your HP with other physical players.'}
                       </div>
                     </div>
                   </div>
 
                   {!isJoined ? (
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: '10px' }}>
                       <input
                         type="text"
                         placeholder="SESSION CODE"
@@ -487,78 +593,74 @@ export default function CautionModePage() {
                         onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                         style={{
                           background: 'rgba(255, 255, 255, 0.08)',
-                          border: '1px solid rgba(255, 149, 0, 0.4)',
-                          borderRadius: '8px',
+                          border: '1.5px solid rgba(255, 149, 0, 0.5)',
+                          borderRadius: '10px',
                           color: '#ffaa33',
-                          padding: '8px 12px',
+                          padding: '10px 16px',
                           fontFamily: 'monospace',
-                          fontSize: '1.1rem',
-                          letterSpacing: '2px',
-                          width: '140px',
-                          textAlign: 'center'
+                          fontSize: '1.3rem',
+                          letterSpacing: '3px',
+                          width: '180px',
+                          textAlign: 'center',
+                          fontWeight: '800'
                         }}
                       />
                       <button
                         className="caution-cta-btn"
                         onClick={handleJoinSession}
                         disabled={isSyncing || !joinCode.trim()}
-                        style={{ padding: '8px 16px', fontSize: '0.9rem' }}
+                        style={{ padding: '10px 24px', fontSize: '1rem' }}
                       >
-                        Join
+                        JOIN
                       </button>
                     </div>
                   ) : (
-                    <span className="badge-digital">
-                      Live Synced (Session #{activeSession?.code})
+                    <span className="badge-digital" style={{ padding: '8px 16px', fontSize: '0.95rem' }}>
+                      <Sparkles size={16} /> Session #{activeSession?.code} Active
                     </span>
                   )}
                 </div>
 
-                {/* Recovered Card Interactive Panel */}
+                {/* Recovered Digital Card Tracker */}
                 <div className="caution-recovered-card">
-                  {/* Left Column: Visual Card Preview */}
+                  {/* Left Column: Official Wild Card Art */}
                   <div className="caution-card-preview">
-                    {selectedChar.image ? (
-                      <img
-                        src={getAssetUrl(selectedChar.image)}
-                        alt={selectedChar.name}
-                        className="caution-card-img"
-                        onError={(e) => {
-                          e.target.style.display = 'none';
-                        }}
-                      />
-                    ) : (
-                      <div style={{ fontSize: '5rem', margin: '20px 0' }}>{selectedChar.avatar || '🃏'}</div>
-                    )}
+                    <img
+                      src={getAssetUrl(selectedChar.image)}
+                      alt={selectedChar.name}
+                      className="caution-card-img"
+                    />
                     <div className="caution-card-name">{selectedChar.name}</div>
                     <div className="caution-card-title">{selectedChar.title}</div>
                     <span className="badge-digital">
-                      <Smartphone size={14} /> Recovered Digital Card
+                      <Smartphone size={16} /> Recovered Digital Card
                     </span>
                   </div>
 
-                  {/* Right Column: HP & Controls */}
+                  {/* Right Column: Large Score Counter & Combat Controls */}
                   <div>
-                    {/* Score / HP Display */}
                     <div style={{
-                      background: 'rgba(0, 0, 0, 0.6)',
-                      border: '2px solid rgba(255, 149, 0, 0.4)',
-                      borderRadius: '16px',
-                      padding: '24px',
+                      background: 'rgba(0, 0, 0, 0.75)',
+                      border: '2.5px solid rgba(255, 149, 0, 0.5)',
+                      borderRadius: '24px',
+                      padding: '36px',
                       textAlign: 'center',
-                      marginBottom: '20px'
+                      marginBottom: '28px',
+                      boxShadow: '0 12px 36px rgba(0, 0, 0, 0.8)'
                     }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: '#ffaa33' }}>
-                        <Heart size={24} />
-                        <span style={{ fontSize: '1.1rem', fontWeight: '700' }}>CURRENT HIT POINTS (SCORE)</span>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', color: '#ffaa33' }}>
+                        <Heart size={28} />
+                        <span style={{ fontSize: '1.3rem', fontWeight: '900', letterSpacing: '1px' }}>
+                          CURRENT HIT POINTS (SCORE)
+                        </span>
                       </div>
 
-                      <div style={{ fontSize: '4.5rem', fontWeight: '900', color: '#ffffff', margin: '8px 0' }}>
+                      <div style={{ fontSize: '6rem', fontWeight: '900', color: playerHP <= 25 ? '#ef4444' : '#ffffff', margin: '8px 0', textShadow: '0 0 30px rgba(255,255,255,0.4)' }}>
                         {playerHP}
                       </div>
 
-                      <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                        Base HP: {selectedChar.baseHP} · Max: {selectedChar.maxHP || 200} · DP: -{selectedChar.defaultDP || 0}
+                      <div style={{ fontSize: '1rem', color: '#94a3b8' }}>
+                        Base: {selectedChar.baseHP} HP · Max: {selectedChar.maxHP || 200} HP · DP Reduction: -{selectedChar.defaultDP || 0}
                       </div>
 
                       {/* Quick Adjust Buttons */}
@@ -577,43 +679,44 @@ export default function CautionModePage() {
 
                     {/* Secondary Tracker: Energy Tokens (ET) */}
                     <div style={{
-                      background: 'rgba(0, 0, 0, 0.4)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      borderRadius: '14px',
-                      padding: '16px 20px',
+                      background: 'rgba(0, 0, 0, 0.55)',
+                      border: '1.5px solid rgba(255, 255, 255, 0.15)',
+                      borderRadius: '18px',
+                      padding: '20px 28px',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between'
+                      justifyContent: 'space-between',
+                      marginBottom: '20px'
                     }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <Zap size={22} color="#38bdf8" />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                        <Zap size={28} color="#38bdf8" />
                         <div>
-                          <div style={{ fontWeight: '700', fontSize: '0.95rem', color: '#38bdf8' }}>Energy Tokens (ET)</div>
-                          <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Used for attack actions & moves</div>
+                          <div style={{ fontWeight: '800', fontSize: '1.15rem', color: '#38bdf8' }}>Energy Tokens (ET)</div>
+                          <div style={{ fontSize: '0.88rem', color: '#94a3b8' }}>Resource for card actions and special moves</div>
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                         <button
                           className="caution-btn-round"
                           onClick={() => setPlayerET(Math.max(0, playerET - 1))}
                         >
-                          <Minus size={16} />
+                          <Minus size={18} />
                         </button>
-                        <span style={{ fontSize: '1.4rem', fontWeight: '800', minWidth: '32px', textAlign: 'center' }}>
+                        <span style={{ fontSize: '1.8rem', fontWeight: '900', minWidth: '40px', textAlign: 'center' }}>
                           {playerET}
                         </span>
                         <button
                           className="caution-btn-round"
                           onClick={() => setPlayerET(playerET + 1)}
                         >
-                          <Plus size={16} />
+                          <Plus size={18} />
                         </button>
                       </div>
                     </div>
 
-                    {/* Reset Card Button */}
-                    <div style={{ marginTop: '16px', textAlign: 'right' }}>
+                    {/* Switch Card */}
+                    <div style={{ textAlign: 'right' }}>
                       <button
                         className="caution-secondary-btn"
                         onClick={() => {
@@ -622,8 +725,8 @@ export default function CautionModePage() {
                           setActiveSession(null);
                         }}
                       >
-                        <RefreshCw size={14} />
-                        <span>Switch Card</span>
+                        <RefreshCw size={16} />
+                        <span>Switch or Recover Different Card</span>
                       </button>
                     </div>
                   </div>
@@ -639,18 +742,18 @@ export default function CautionModePage() {
         {activeTab === 'captain' && (
           <div className="caution-card">
             {!captainSession ? (
-              <div style={{ textAlign: 'center', padding: '40px 20px' }}>
-                <Users size={56} color="#ffaa33" style={{ marginBottom: '16px' }} />
-                <h3 style={{ fontSize: '1.8rem', color: '#ffaa33', marginBottom: '8px' }}>
-                  Captain's Live Score Calculator
+              <div style={{ textAlign: 'center', padding: '60px 30px' }}>
+                <Users size={72} color="#ffaa33" style={{ marginBottom: '20px' }} />
+                <h3 style={{ fontSize: '2.4rem', color: '#ffaa33', fontWeight: '900', marginBottom: '12px' }}>
+                  CAPTAIN'S LIVE HYBRID CALCULATOR
                 </h3>
-                <p style={{ color: '#94a3b8', maxWidth: '580px', margin: '0 auto 24px', lineHeight: '1.5' }}>
-                  Create a live session to combine physical and digital players. Share your 6-digit code with players using Caution Mode. Their scores will update automatically, while you manage physical players manually!
+                <p style={{ color: '#cbd5e1', maxWidth: '720px', margin: '0 auto 32px', fontSize: '1.1rem', lineHeight: '1.6' }}>
+                  Create a match session to unify physical and digital duelists! Share your unique 6-digit session code with friends using Caution Mode. Their scores sync automatically from their phones, while you enter physical players' scores manually.
                 </p>
 
                 {hostError && (
-                  <div className="caution-verify-fail" style={{ maxWidth: '580px', margin: '0 auto 20px' }}>
-                    <AlertTriangle size={20} />
+                  <div className="caution-verify-fail" style={{ maxWidth: '650px', margin: '0 auto 24px' }}>
+                    <AlertTriangle size={24} />
                     <span>{hostError}</span>
                   </div>
                 )}
@@ -659,9 +762,10 @@ export default function CautionModePage() {
                   className="caution-cta-btn"
                   onClick={handleCreateSession}
                   disabled={isCreatingSession}
+                  style={{ fontSize: '1.25rem', padding: '18px 40px' }}
                 >
-                  <Plus size={20} />
-                  <span>{isCreatingSession ? 'Generating Session...' : 'Create Live Match Session'}</span>
+                  <Plus size={24} />
+                  <span>{isCreatingSession ? 'Generating Session Code...' : 'CREATE LIVE MATCH SESSION'}</span>
                 </button>
               </div>
             ) : (
@@ -669,21 +773,21 @@ export default function CautionModePage() {
                 {/* Session Code Header Banner */}
                 <div className="caution-code-banner">
                   <div>
-                    <div style={{ fontSize: '0.85rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                      Share this Code with Digital Players:
+                    <div style={{ fontSize: '0.95rem', color: '#cbd5e1', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '700' }}>
+                      SHARE THIS SESSION CODE WITH DIGITAL PLAYERS:
                     </div>
                     <div className="caution-code-val">{captainSession.code}</div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '10px' }}>
-                    <button className="caution-cta-btn" onClick={handleCopyCode} style={{ padding: '10px 18px', fontSize: '0.9rem' }}>
-                      {copiedCode ? <Check size={18} /> : <Copy size={18} />}
-                      <span>{copiedCode ? 'Copied!' : 'Copy Code'}</span>
+                  <div style={{ display: 'flex', gap: '14px' }}>
+                    <button className="caution-cta-btn" onClick={handleCopyCode} style={{ padding: '12px 24px', fontSize: '1rem' }}>
+                      {copiedCode ? <Check size={20} /> : <Copy size={20} />}
+                      <span>{copiedCode ? 'COPIED TO CLIPBOARD' : 'COPY CODE'}</span>
                     </button>
 
-                    <button className="caution-secondary-btn" onClick={handleCloseSession} style={{ color: '#f87171' }}>
-                      <Trash2 size={16} />
-                      <span>End Session</span>
+                    <button className="caution-secondary-btn" onClick={handleCloseSession} style={{ color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.4)' }}>
+                      <Trash2 size={18} />
+                      <span>END SESSION</span>
                     </button>
                   </div>
                 </div>
@@ -692,19 +796,19 @@ export default function CautionModePage() {
                 <form
                   onSubmit={handleAddPhysical}
                   style={{
-                    background: 'rgba(0, 0, 0, 0.4)',
-                    border: '1px solid rgba(255, 149, 0, 0.25)',
-                    borderRadius: '14px',
-                    padding: '16px 20px',
-                    marginBottom: '24px',
+                    background: 'rgba(0, 0, 0, 0.5)',
+                    border: '1.5px solid rgba(255, 149, 0, 0.3)',
+                    borderRadius: '16px',
+                    padding: '20px 24px',
+                    marginBottom: '30px',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '12px',
+                    gap: '16px',
                     flexWrap: 'wrap'
                   }}
                 >
-                  <div style={{ fontWeight: '700', color: '#ffaa33', fontSize: '0.95rem' }}>
-                    Add Physical Player:
+                  <div style={{ fontWeight: '800', color: '#ffaa33', fontSize: '1.1rem' }}>
+                    ➕ Add Physical Player:
                   </div>
 
                   <input
@@ -714,12 +818,13 @@ export default function CautionModePage() {
                     onChange={(e) => setNewPhysicalName(e.target.value)}
                     style={{
                       background: 'rgba(255, 255, 255, 0.08)',
-                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                      borderRadius: '8px',
+                      border: '1px solid rgba(255, 255, 255, 0.25)',
+                      borderRadius: '10px',
                       color: '#ffffff',
-                      padding: '8px 12px',
+                      padding: '10px 16px',
                       flex: '1',
-                      minWidth: '160px'
+                      minWidth: '200px',
+                      fontSize: '1rem'
                     }}
                   />
 
@@ -730,28 +835,29 @@ export default function CautionModePage() {
                     onChange={(e) => setNewPhysicalScore(e.target.value)}
                     style={{
                       background: 'rgba(255, 255, 255, 0.08)',
-                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                      borderRadius: '8px',
+                      border: '1px solid rgba(255, 255, 255, 0.25)',
+                      borderRadius: '10px',
                       color: '#ffffff',
-                      padding: '8px 12px',
-                      width: '100px'
+                      padding: '10px 16px',
+                      width: '120px',
+                      fontSize: '1rem'
                     }}
                   />
 
                   <button
                     type="submit"
                     className="caution-cta-btn"
-                    style={{ padding: '8px 16px', fontSize: '0.9rem' }}
+                    style={{ padding: '10px 22px', fontSize: '0.95rem' }}
                     disabled={!newPhysicalName.trim()}
                   >
-                    <Plus size={16} />
-                    <span>Add to Table</span>
+                    <Plus size={18} />
+                    <span>ADD TO TABLE</span>
                   </button>
                 </form>
 
                 {/* Combined Hybrid Leaderboard */}
-                <h4 style={{ color: '#ffaa33', marginBottom: '8px', fontSize: '1.2rem' }}>
-                  Live Hybrid Leaderboard ({leaderboard.length} Players)
+                <h4 style={{ color: '#ffaa33', marginBottom: '12px', fontSize: '1.4rem', fontWeight: '900' }}>
+                  LIVE HYBRID LEADERBOARD ({leaderboard.length} PLAYERS)
                 </h4>
 
                 <div className="caution-table-wrap">
@@ -769,25 +875,25 @@ export default function CautionModePage() {
                     <tbody>
                       {leaderboard.length === 0 ? (
                         <tr>
-                          <td colSpan={6} style={{ textAlign: 'center', padding: '30px', color: '#94a3b8' }}>
+                          <td colSpan={6} style={{ textAlign: 'center', padding: '40px', color: '#94a3b8', fontSize: '1.05rem' }}>
                             Waiting for players to join... Share code <strong>{captainSession.code}</strong> with digital players or add physical players above!
                           </td>
                         </tr>
                       ) : (
                         leaderboard.map((row, idx) => (
                           <tr key={row.id || row.player_id}>
-                            <td style={{ fontWeight: '800', color: idx === 0 ? '#ffaa33' : '#94a3b8' }}>
+                            <td style={{ fontWeight: '900', color: idx === 0 ? '#ffaa33' : '#94a3b8', fontSize: '1.2rem' }}>
                               #{idx + 1}
                             </td>
 
-                            <td style={{ fontWeight: '700', color: '#ffffff' }}>
+                            <td style={{ fontWeight: '800', color: '#ffffff', fontSize: '1.1rem' }}>
                               {row.player_name}
                             </td>
 
                             <td>
                               {row.is_digital ? (
                                 <span className="badge-digital">
-                                  <Smartphone size={13} /> Digital (Auto)
+                                  <Smartphone size={14} /> Digital (Auto)
                                 </span>
                               ) : (
                                 <span className="badge-physical">
@@ -798,21 +904,29 @@ export default function CautionModePage() {
 
                             <td style={{ color: '#cbd5e1' }}>
                               {row.character_id ? (
-                                <span>{CHARACTERS[row.character_id]?.name || row.character_id}</span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <img
+                                    src={getAssetUrl(CHARACTERS[row.character_id]?.image)}
+                                    alt="char"
+                                    style={{ width: '28px', height: '28px', borderRadius: '50%', objectFit: 'cover' }}
+                                    onError={(e) => { e.target.style.display = 'none'; }}
+                                  />
+                                  <span>{CHARACTERS[row.character_id]?.name || row.character_id}</span>
+                                </div>
                               ) : (
                                 <span style={{ opacity: 0.5 }}>-</span>
                               )}
                             </td>
 
                             <td>
-                              <span style={{ fontSize: '1.3rem', fontWeight: '900', color: row.score <= 0 ? '#ef4444' : '#ffffff' }}>
+                              <span style={{ fontSize: '1.5rem', fontWeight: '900', color: row.score <= 0 ? '#ef4444' : '#ffffff' }}>
                                 {row.score} HP
                               </span>
                             </td>
 
                             <td>
                               {row.is_digital ? (
-                                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                                <span style={{ fontSize: '0.85rem', color: '#64748b', fontStyle: 'italic' }}>
                                   Auto-synced from phone
                                 </span>
                               ) : (
@@ -820,24 +934,28 @@ export default function CautionModePage() {
                                   <button
                                     className="caution-btn-round"
                                     onClick={() => handleAdjustPhysicalScore(row, -10)}
+                                    title="-10 HP"
                                   >
                                     -10
                                   </button>
                                   <button
                                     className="caution-btn-round"
                                     onClick={() => handleAdjustPhysicalScore(row, -1)}
+                                    title="-1 HP"
                                   >
                                     -1
                                   </button>
                                   <button
                                     className="caution-btn-round"
                                     onClick={() => handleAdjustPhysicalScore(row, 1)}
+                                    title="+1 HP"
                                   >
                                     +1
                                   </button>
                                   <button
                                     className="caution-btn-round"
                                     onClick={() => handleAdjustPhysicalScore(row, 10)}
+                                    title="+10 HP"
                                   >
                                     +10
                                   </button>
