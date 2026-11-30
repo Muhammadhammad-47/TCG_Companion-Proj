@@ -2407,11 +2407,12 @@ export default function KontrolaArena() {
               if (livingPlayers.length > 0) {
                 const pList = currentState.players || [];
                 const currentIdx = pList.indexOf(actorId);
-                const step = (currentState.turnDirection === 'counter') ? -1 : 1;
-                let nextIdx = (currentIdx + step + pList.length) % pList.length;
+                const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+                const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+                let nextIdx = pList.length > 0 ? (safeIdx + step + pList.length) % pList.length : 0;
                 let attempts = 0;
                 while (updatedCharStates[pList[nextIdx]]?.isDefeated && attempts < pList.length) {
-                  nextIdx = (nextIdx + step + pList.length) % pList.length;
+                  nextIdx = pList.length > 0 ? (nextIdx + step + pList.length) % pList.length : 0;
                   attempts++;
                 }
                 nextTurn = pList[nextIdx] || livingPlayers[0];
@@ -2426,11 +2427,12 @@ export default function KontrolaArena() {
               // Multiple survivors, game continues — advance turn to next living player
               const pList = currentState.players || [];
               const currentIdx = pList.indexOf(actorId);
-              const step = (currentState.turnDirection === 'counter') ? -1 : 1;
-              let nextIdx = (currentIdx + step + pList.length) % pList.length;
+              const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+              const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+              let nextIdx = pList.length > 0 ? (safeIdx + step + pList.length) % pList.length : 0;
               let attempts = 0;
               while (updatedCharStates[pList[nextIdx]]?.isDefeated && attempts < pList.length) {
-                nextIdx = (nextIdx + step + pList.length) % pList.length;
+                nextIdx = pList.length > 0 ? (nextIdx + step + pList.length) % pList.length : 0;
                 attempts++;
               }
               nextTurn = pList[nextIdx] || livingPlayers[0];
@@ -2469,10 +2471,10 @@ export default function KontrolaArena() {
           const validIdx = currentIdx !== -1 ? currentIdx : pList.indexOf(victimId);
           const safeIdx = validIdx >= 0 ? validIdx : 0;
           const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
-          let nextIdx = (safeIdx + step + pList.length) % pList.length;
+          let nextIdx = pList.length > 0 ? (safeIdx + step + pList.length) % pList.length : 0;
           let attempts = 0;
           while (currentState.characterStates?.[pList[nextIdx]]?.isDefeated && attempts < pList.length) {
-            nextIdx = (nextIdx + step + pList.length) % pList.length;
+            nextIdx = pList.length > 0 ? (nextIdx + step + pList.length) % pList.length : 0;
             attempts++;
           }
           nextTurn = pList[nextIdx] || livingPlayers[0];
@@ -3805,8 +3807,12 @@ export default function KontrolaArena() {
                 if (remainingLiving.length === 1) {
                   matchWinner = updatedStates[remainingLiving[0]] ? { ...updatedStates[remainingLiving[0]], playerId: remainingLiving[0] } : null;
                 }
-                const dIdx = livingPlayers.indexOf(nextTurnPlayerId);
-                nextTurnPlayerId = livingPlayers[(dIdx + 1) % livingPlayers.length];
+                const pool = remainingLiving.length > 0 ? remainingLiving : livingPlayers;
+                const dIdx = pool.indexOf(nextTurnPlayerId);
+                const safeDIdx = dIdx >= 0 ? dIdx : 0;
+                const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+                const nextDIdx = pool.length > 0 ? (safeDIdx + step + pool.length) % pool.length : 0;
+                nextTurnPlayerId = pool[nextDIdx] || pool[0];
               }
             }
           }
@@ -3891,8 +3897,12 @@ export default function KontrolaArena() {
               if (remainingLiving.length === 1) {
                 matchWinner = updatedStates[remainingLiving[0]] ? { ...updatedStates[remainingLiving[0]], playerId: remainingLiving[0] } : null;
               }
-              const dIdx = livingPlayers.indexOf(nextTurnPlayerId);
-              nextTurnPlayerId = livingPlayers[(dIdx + 1) % livingPlayers.length];
+              const pool = remainingLiving.length > 0 ? remainingLiving : livingPlayers;
+              const dIdx = pool.indexOf(nextTurnPlayerId);
+              const safeDIdx = dIdx >= 0 ? dIdx : 0;
+              const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+              const nextDIdx = pool.length > 0 ? (safeDIdx + step + pool.length) % pool.length : 0;
+              nextTurnPlayerId = pool[nextDIdx] || pool[0];
             }
           }
           }

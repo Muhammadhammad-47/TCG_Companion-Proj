@@ -232,27 +232,30 @@ export default function CautionModePage() {
   // DIGITAL PLAYER: AUTO-SYNC SCORE ON HP CHANGE
   // --------------------------------------------------------------------------
   const updateHPAndSync = async (delta) => {
-    const newHP = Math.max(0, playerHP + delta);
-    setPlayerHP(newHP);
+    let targetHP = playerHP;
+    setPlayerHP((prev) => {
+      targetHP = Math.max(0, prev + delta);
+      return targetHP;
+    });
 
     try {
       if (delta > 0) {
         soundFX?.playHeal?.();
       } else if (delta < 0) {
-        soundFX?.playDamage?.(Math.abs(delta));
+        soundFX?.playDamage?.(Math.abs(delta), targetHP === 0);
       }
     } catch (e) {}
 
     if (activeSession) {
       setIsSyncing(true);
       try {
-        const char = CHARACTERS[selectedCharacterId] || CHARACTERS.chynaman;
+        const char = CHARACTERS[selectedCharacterId] || ownedCards[0] || CHARACTERS.chynaman;
         await upsertPlayerScore({
           sessionId: activeSession.id,
           playerId: currentUser?.id || `digital_${Date.now()}`,
           playerName: userProfile?.username || userProfile?.display_name || 'Digital Duelist',
           characterId: char.id,
-          score: newHP,
+          score: targetHP,
           isDigital: true
         });
         setSyncStatus('Score synced with Captain!');
@@ -347,6 +350,15 @@ export default function CautionModePage() {
   const handleAdjustPhysicalScore = async (playerRow, delta) => {
     if (!captainSession) return;
     const newScore = Math.max(0, (playerRow.score || 0) + delta);
+
+    try {
+      if (delta > 0) {
+        soundFX?.playHeal?.();
+      } else if (delta < 0) {
+        soundFX?.playDamage?.(Math.abs(delta), newScore === 0);
+      }
+    } catch (e) {}
+
     try {
       await upsertPlayerScore({
         sessionId: captainSession.id,
@@ -758,7 +770,10 @@ export default function CautionModePage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                           <button
                             className="caution-btn-round"
-                            onClick={() => setPlayerET(Math.max(0, playerET - 1))}
+                            onClick={() => {
+                              soundFX?.playClick?.();
+                              setPlayerET((prev) => Math.max(0, prev - 1));
+                            }}
                           >
                             <Minus size={18} />
                           </button>
@@ -767,7 +782,10 @@ export default function CautionModePage() {
                           </span>
                           <button
                             className="caution-btn-round"
-                            onClick={() => setPlayerET(playerET + 1)}
+                            onClick={() => {
+                              soundFX?.playClick?.();
+                              setPlayerET((prev) => Math.min(10, prev + 1));
+                            }}
                           >
                             <Plus size={18} />
                           </button>
