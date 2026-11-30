@@ -235,8 +235,11 @@ export default function CautionModePage() {
     setPlayerHP(newHP);
 
     try {
-      if (delta > 0) soundFX?.playHeal?.();
-      else if (delta < 0) soundFX?.playDamage?.(Math.abs(delta));
+      if (delta > 0) {
+        soundFX?.playHeal?.();
+      } else if (delta < 0) {
+        soundFX?.playDamage?.(Math.abs(delta));
+      }
     } catch (e) {}
 
     if (activeSession) {

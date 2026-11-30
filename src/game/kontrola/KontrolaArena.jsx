@@ -3701,9 +3701,8 @@ export default function KontrolaArena() {
             : (livingPlayers.includes(effectiveActorId) ? effectiveActorId : (livingPlayers.includes(actorId) ? actorId : state.turn));
           const currentIdx = livingPlayers.indexOf(attackerPlayerId);
           const safeIdx = currentIdx >= 0 ? currentIdx : 0;
-          const step = state.turnDirection === 'counter' ? -1 : 1;
-          let nextIdx = (safeIdx + step) % livingPlayers.length;
-          if (nextIdx < 0) nextIdx += livingPlayers.length;
+          const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+          const nextIdx = livingPlayers.length > 0 ? (safeIdx + step + livingPlayers.length) % livingPlayers.length : 0;
           nextTurnPlayerId = livingPlayers[nextIdx] || livingPlayers[0];
         }
 
@@ -3760,9 +3759,9 @@ export default function KontrolaArena() {
 
           // Advance to next player for sleeping turn check
           const sIdx = livingPlayers.indexOf(nextTurnPlayerId);
-          const step = state.turnDirection === 'counter' ? -1 : 1;
-          let nextSIdx = (sIdx + step) % livingPlayers.length;
-          if (nextSIdx < 0) nextSIdx += livingPlayers.length;
+          const safeSIdx = sIdx >= 0 ? sIdx : 0;
+          const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+          const nextSIdx = livingPlayers.length > 0 ? (safeSIdx + step + livingPlayers.length) % livingPlayers.length : 0;
           nextTurnPlayerId = livingPlayers[nextSIdx];
           checkedSleepCount++;
         }
@@ -5290,9 +5289,8 @@ export default function KontrolaArena() {
       if (livingPlayers.length > 1) {
         const curIdx = livingPlayers.indexOf(prev.turn);
         const safeIdx = curIdx >= 0 ? curIdx : 0;
-        const step = prev.turnDirection === 'counter' ? -1 : 1;
-        let nextIdx = (safeIdx + step) % livingPlayers.length;
-        if (nextIdx < 0) nextIdx += livingPlayers.length;
+        const step = (prev.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
+        const nextIdx = livingPlayers.length > 0 ? (safeIdx + step + livingPlayers.length) % livingPlayers.length : 0;
         nextTurn = livingPlayers[nextIdx] || livingPlayers[0];
       }
 
