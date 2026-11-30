@@ -69,6 +69,16 @@ export default function CardActionModal({
     return p.id !== activePlayer.id;
   });
 
+  // Computed at component level so JSX (target list weakness badge) can safely reference it
+  const isPoisonAction = Boolean(
+    currentAction && (
+      currentAction.id === 'poison_card' ||
+      currentAction.id === 'poison_x1' ||
+      currentAction.id === 'poison_x2' ||
+      (currentAction.name || '').toUpperCase().includes('POISON')
+    )
+  );
+
   const handleActionClick = (card) => {
     soundFX.playCard();
     setSelectedInstanceId(card.instanceId);
@@ -219,8 +229,7 @@ export default function CardActionModal({
       return;
     }
 
-    // Handle Poison
-    const isPoisonAction = currentAction.id === 'poison_card' || currentAction.id === 'poison_x1' || currentAction.id === 'poison_x2' || currentAction.name?.includes('POISON');
+    // Handle Poison (isPoisonAction is a component-level const — no redeclaration needed here)
     if (isPoisonAction) {
       if (!targetPlayer) {
         setErrorMsg('Please pick a target opponent.');
