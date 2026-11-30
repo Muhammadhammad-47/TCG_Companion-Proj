@@ -24,7 +24,16 @@ export const CHARACTERS = {
     mindStrength: 4,
     defaultDP: 15, // Innate defense reduction if roll >= 6
     retreatTarget: 4,
-    weakness: { type: 'Magic & Poison', bonusAP: 10, icon: '✨☠️' },
+    element: 'Fire',
+    weakness: { 
+      type: 'Magic & Poison', 
+      bonusAP: 10, 
+      icon: '✨☠️',
+      iconPaths: [
+        'Kontrolla_Data/Element Type/MAGIC WAND HIGH RES.png',
+        'Kontrolla_Data/Element Type/Poison.png'
+      ]
+    },
     traits: ['High DP Defender (-15)', 'Fire Martial Arts'],
     signatureMove: 'Fire Tiger Soul Punch',
     signatureDesc: '25 AP Fire martial arts technique.',
@@ -113,7 +122,16 @@ export const CHARACTERS = {
     mindStrength: 5, // Highest mind resistance
     defaultDP: 10,
     retreatTarget: 3,
-    weakness: { type: 'Magic & Poison', bonusAP: 10, icon: '✨☠️' },
+    element: 'Punch',
+    weakness: { 
+      type: 'Magic & Poison', 
+      bonusAP: 10, 
+      icon: '✨☠️',
+      iconPaths: [
+        'Kontrolla_Data/Element Type/MAGIC WAND HIGH RES.png',
+        'Kontrolla_Data/Element Type/Poison.png'
+      ]
+    },
     traits: ['High Mind Strength (5)', 'Stun & Drone Specialist', 'Fast Retreat (3+)'],
     signatureMove: 'Paparazzi Stun',
     signatureDesc: '25 AP strike that forces target to skip their next turn (You are frozen).',
@@ -207,7 +225,15 @@ export const CHARACTERS = {
     mindStrength: 3,
     defaultDP: 15,
     retreatTarget: 1, // Ultra fast retreat (roll 1+)
-    weakness: { type: 'Poison', bonusAP: 10, icon: '☠️' },
+    element: 'Punch',
+    weakness: { 
+      type: 'Poison', 
+      bonusAP: 10, 
+      icon: '☠️',
+      iconPaths: [
+        'Kontrolla_Data/Element Type/Poison.png'
+      ]
+    },
     traits: ['Ultra Fast Retreat (1+)', 'High DP Defender (-15)', 'Lethal Criticals'],
     signatureMove: 'Claw of Fate',
     signatureDesc: '45 AP fatal precision slash.',
@@ -302,7 +328,15 @@ export const CHARACTERS = {
     mindDefBonus: 1, // Magical creature +1 to mind defense
     defaultDP: 10,
     retreatTarget: 4,
-    weakness: { type: 'Poison', bonusAP: 10, icon: '☠️' },
+    element: 'Magic',
+    weakness: { 
+      type: 'Poison', 
+      bonusAP: 10, 
+      icon: '☠️',
+      iconPaths: [
+        'Kontrolla_Data/Element Type/Poison.png'
+      ]
+    },
     traits: ['Magical Mind Shield (+1)', 'Multiplicity Clones', 'Sonic Beats'],
     signatureMove: 'Soul Blast 300',
     signatureDesc: '40 AP mystic magic blast.',
@@ -393,7 +427,15 @@ export const CHARACTERS = {
     mindDefBonus: 1, // Magical creature +1
     defaultDP: 10,
     retreatTarget: 1, // Ultra fast escape (roll 1+)
-    weakness: { type: 'Fire', bonusAP: 10, icon: '🔥' },
+    element: 'Magic & Poison',
+    weakness: { 
+      type: 'Fire', 
+      bonusAP: 10, 
+      icon: '🔥',
+      iconPaths: [
+        'Kontrolla_Data/Element Type/Fire.png'
+      ]
+    },
     traits: ['Ultra Fast Retreat (1+)', 'Magical Mind Shield (+1)', 'Explosive Spores'],
     signatureMove: 'Soul Snatcher',
     signatureDesc: '50 AP dense fungal extraction.',
@@ -486,7 +528,16 @@ export const CHARACTERS = {
     mindDefBonus: 1, // Magical creature +1
     defaultDP: 10,
     retreatTarget: 4,
-    weakness: { type: 'Magic & Poison', bonusAP: 10, icon: '✨☠️' },
+    element: 'Magic',
+    weakness: { 
+      type: 'Magic & Poison', 
+      bonusAP: 10, 
+      icon: '✨☠️',
+      iconPaths: [
+        'Kontrolla_Data/Element Type/MAGIC WAND HIGH RES.png',
+        'Kontrolla_Data/Element Type/Poison.png'
+      ]
+    },
     traits: ['Magical Mind Shield (+1)', 'Lasso of Truth Hand Reveal', 'Radiant Glitter'],
     signatureMove: 'Glitter Burst',
     signatureDesc: '35 AP blinding sparkle assault.',
@@ -580,7 +631,16 @@ export const CHARACTERS = {
     mindAtkBonus: 2, // Psychic master: +2 to Kontrol attack roll!
     defaultDP: 10,
     retreatTarget: 4,
-    weakness: { type: 'Magic & Fire', bonusAP: 10, icon: '✨🔥' },
+    element: 'Magic',
+    weakness: { 
+      type: 'Magic & Fire', 
+      bonusAP: 10, 
+      icon: '✨🔥',
+      iconPaths: [
+        'Kontrolla_Data/Element Type/MAGIC WAND HIGH RES.png',
+        'Kontrolla_Data/Element Type/Fire.png'
+      ]
+    },
     traits: ['Psychic Kontrol Specialist (+2 Roll)', 'Siren Wave Attacks'],
     signatureMove: 'Rainbow Fan Blast',
     signatureDesc: '40 AP prism storm assault.',
@@ -672,11 +732,16 @@ export const ZOMBIE_PROFILE = {
   mindStrength: 0, // Mindless: Immune to Kontrol
   retreatTarget: 5, // Extremely slow
   defaultDP: 0, // No innate character defense
+  element: 'Poison',
   weakness: {
     type: 'Lightning and Fire',
     bonusAP: 10,
     desc: 'Lightning and Fire weakness of -10 HP on the first initial attack every time a successful Lightning or Fire attack is used, and cleanses 1 Poison card!',
-    icon: '⚡🔥'
+    icon: '⚡🔥',
+    iconPaths: [
+      'Kontrolla_Data/Element Type/Lighting emoji.png',
+      'Kontrolla_Data/Element Type/Fire.png'
+    ]
   },
   moves: [
     {

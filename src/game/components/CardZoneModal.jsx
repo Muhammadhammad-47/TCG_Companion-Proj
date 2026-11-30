@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Info } from 'lucide-react';
 import { ACTION_CARDS } from '../data/cards';
+import { getAssetUrl } from '../data/characters';
 
 export default function CardZoneModal({ player, onClose }) {
   const hand = player.actionCardsHand || [];
@@ -52,7 +53,13 @@ export default function CardZoneModal({ player, onClose }) {
                   gap: '12px'
                 }}
               >
-                <div style={{ fontSize: '1.5rem' }}>{def.icon}</div>
+                <div style={{ fontSize: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '32px' }}>
+                  {def.iconPath ? (
+                    <img src={getAssetUrl(def.iconPath)} alt={def.name} style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
+                  ) : (
+                    def.icon
+                  )}
+                </div>
                 <div style={{ flex: 1 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong style={{ color: def.color || '#fff', fontSize: '0.95rem' }}>{def.name}</strong>

@@ -3,6 +3,7 @@ import { CHARACTERS, ZOMBIE_PROFILE, getAssetUrl } from '../data/characters';
 import { Shield, Skull, Zap, Gem, Plus, Minus, Flame, Sparkles } from 'lucide-react';
 import { soundFX } from '../utils/audio';
 import CardVFXWrapper from '../kontrola/vfx/CardVFXWrapper';
+import ElementIcon from './ElementIcon';
 
 export default function PlayerCard({
   player,
@@ -203,12 +204,12 @@ export default function PlayerCard({
             <div className="status-tag zombie-status" title="Immune to Kontrol · +10 HP regen">
               🧟 ZOMBIE · {player.poisonCards >= 8 ? '40' : player.poisonCards >= 6 ? '20' : '10'} HP
             </div>
-            <div className="status-tag weak-tag" style={{ border: '1px solid #ff4d00', color: '#ffaa00' }} title="Weak to Lightning and Fire (-10 HP on initial attacks)">
-              ⚡🔥 Lightning & Fire +10
+            <div className="status-tag weak-tag" style={{ border: '1px solid #ff4d00', color: '#ffaa00', display: 'inline-flex', alignItems: 'center', gap: '4px' }} title="Weak to Lightning and Fire (-10 HP on initial attacks)">
+              <ElementIcon element="Lightning and Fire" size={14} /> Lightning & Fire +10
             </div>
             {player.poisonCards >= 8 && (
-              <div className="status-tag fury-tag" title="Venom Strike +10 AP">
-                🔥 FURY +10
+              <div className="status-tag fury-tag" title="Venom Strike +10 AP" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <ElementIcon element="Fire" size={13} /> FURY +10
               </div>
             )}
           </>
@@ -218,8 +219,8 @@ export default function PlayerCard({
               <Shield size={12} /> -{char.defaultDP} · 6+
             </div>
             {char.weakness && (
-              <div className="status-tag weak-tag" title={`Weak to ${typeof char.weakness === 'object' ? (char.weakness.type || '') : char.weakness}`}>
-                {typeof char.weakness === 'object' ? (char.weakness.icon || '🎯') : '🎯'} {typeof char.weakness === 'object' ? (char.weakness.type || '') : char.weakness} +{typeof char.weakness === 'object' ? (char.weakness.bonusAP || 10) : 10}
+              <div className="status-tag weak-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }} title={`Weak to ${typeof char.weakness === 'object' ? (char.weakness.type || '') : char.weakness}`}>
+                <ElementIcon element={char.weakness} size={14} /> {typeof char.weakness === 'object' ? (char.weakness.type || '') : char.weakness} +{typeof char.weakness === 'object' ? (char.weakness.bonusAP || 10) : 10}
               </div>
             )}
           </>
@@ -232,8 +233,8 @@ export default function PlayerCard({
         )}
 
         {typeof player.burnCount === 'number' && player.burnCount > 0 && (
-          <div className="status-tag burn-active" style={{ background: 'rgba(255, 77, 0, 0.2)', border: '1px solid #ff4d00', color: '#ff4d00', animation: 'fx-burning-flicker 0.6s infinite alternate' }} title={`Burning: -${(player.burnCount || 1) * 10} HP each turn until doubles`}>
-            🔥 BURN -{(player.burnCount || 1) * 10}HP
+          <div className="status-tag burn-active" style={{ background: 'rgba(255, 77, 0, 0.2)', border: '1px solid #ff4d00', color: '#ff4d00', animation: 'fx-burning-flicker 0.6s infinite alternate', display: 'inline-flex', alignItems: 'center', gap: '4px' }} title={`Burning: -${(player.burnCount || 1) * 10} HP each turn until doubles`}>
+            <ElementIcon element="Fire" size={13} /> BURN -{(player.burnCount || 1) * 10}HP
           </div>
         )}
 

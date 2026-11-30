@@ -27,6 +27,7 @@ export const ACTION_CARDS = [
     type: 'STATUS',
     costET: 0,
     icon: '☠️',
+    iconPath: 'Kontrolla_Data/Element Type/Poison.png',
     color: '#39ff14',
     desc: 'Initial damage: -10 HP from Poison X1 (-20 HP against Poison weakness: CHYNAMAN aka CHYNA, KIKO, Kat, Bee, Pooch with -10 HP one-time weakness penalty). Ongoing damage: -10 HP per turn until treated with an Antidote Card. Additional -10 HP weakness penalty activates again if another player attacks with another Poison Card. (0 ET)'
   },
@@ -36,6 +37,7 @@ export const ACTION_CARDS = [
     type: 'STATUS',
     costET: 0,
     icon: '☠️☠️',
+    iconPath: 'Kontrolla_Data/Element Type/Poison.png',
     color: '#39ff14',
     desc: 'Initial damage: -20 HP from Poison X2 (-30 HP against Poison weakness: CHYNAMAN aka CHYNA, KIKO, Kat, Bee, Pooch with -10 HP one-time weakness penalty). Ongoing damage: -20 HP per turn until treated with an Antidote Card. Additional -10 HP weakness penalty activates again if another player attacks with another Poison Card. (0 ET)'
   },
@@ -90,6 +92,7 @@ export const ACTION_CARDS = [
     type: 'ATTACK',
     costET: 1,
     icon: '⚡',
+    iconPath: 'Kontrolla_Data/Element Type/Lighting emoji.png',
     color: '#ffe93d',
     desc: 'On a successful attack, the defendant will receive -10 HP and the attacker receives another turn. If not successful, nothing happens (1 ET).'
   },
@@ -99,6 +102,7 @@ export const ACTION_CARDS = [
     type: 'ATTACK',
     costET: 2,
     icon: '⚡⚡',
+    iconPath: 'Kontrolla_Data/Element Type/Lighting emoji.png',
     color: '#ffe93d',
     desc: 'On a successful attack, the defendant will receive -20 HP and the attacker receives 2 extra turns. Cleanses 1 Poison card ONLY from Zombies. If not successful, nothing happens (2 ET).'
   },
@@ -108,6 +112,7 @@ export const ACTION_CARDS = [
     type: 'ATTACK',
     costET: 1,
     icon: '🔥',
+    iconPath: 'Kontrolla_Data/Element Type/Fire.png',
     color: '#ff4d00',
     desc: 'On a successful attack, deals -10 HP and burns opponent (-10 HP each turn until doubles are rolled). Prompt asks to roll to extinguish before each turn (1 ET).'
   },
@@ -117,6 +122,7 @@ export const ACTION_CARDS = [
     type: 'ATTACK',
     costET: 1,
     icon: '🔥🔥',
+    iconPath: 'Kontrolla_Data/Element Type/Fire.png',
     color: '#ff4d00',
     desc: 'On a successful attack, deals -20 HP and burns opponent (-20 HP each turn until doubles are rolled). Prompt asks to roll to extinguish before each turn (1 ET).'
   },
@@ -206,6 +212,7 @@ export const ACTION_CARDS = [
     type: 'DEFENSE',
     costET: 0,
     icon: '🔥',
+    iconPath: 'Kontrolla_Data/Element Type/Fire.png',
     color: '#ff4d00',
     shieldAmount: 50,
     desc: 'Protects your character HP from damage until it is destroyed. 0 damage from all fire attacks. Not immune to poison card. (0 ET)'

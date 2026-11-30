@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import './CautionModePage.css';
 import { CHARACTERS, getAssetUrl } from '../game/data/characters';
+import ElementIcon from '../game/components/ElementIcon';
 import { characterLicenseService } from '../services/characterLicenseService';
 import { authService } from '../services/authService';
 import { 
@@ -587,8 +588,9 @@ export default function CautionModePage() {
                             </div>
 
                             <div className="caution-char-name">{char.name}</div>
-                            <div className="caution-char-element-badge" style={{ color: char.themeColor || '#ffaa33' }}>
-                              {char.element || 'Fighter'}
+                            <div className="caution-char-element-badge" style={{ color: char.themeColor || '#ffaa33', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                              <ElementIcon element={char.element} size={14} />
+                              <span>{char.element || 'Fighter'}</span>
                             </div>
                             <div className="caution-char-hp-pill">
                               {char.baseHP} HP
@@ -675,6 +677,20 @@ export default function CautionModePage() {
                       />
                       <div className="caution-card-name">{selectedChar.name}</div>
                       <div className="caution-card-title">{selectedChar.title}</div>
+                      
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', margin: '8px 0', flexWrap: 'wrap' }}>
+                        <span className="badge-digital" style={{ background: 'rgba(255, 255, 255, 0.08)', borderColor: selectedChar.themeColor || '#ffaa33', color: '#fff', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px' }}>
+                          <ElementIcon element={selectedChar.element} size={15} />
+                          {selectedChar.element}
+                        </span>
+                        {selectedChar.weakness && (
+                          <span className="badge-digital" style={{ background: 'rgba(239, 68, 68, 0.15)', borderColor: 'rgba(239, 68, 68, 0.5)', color: '#fca5a5', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 10px' }}>
+                            <ElementIcon element={selectedChar.weakness} size={15} />
+                            Weak: {typeof selectedChar.weakness === 'object' ? selectedChar.weakness.type : selectedChar.weakness}
+                          </span>
+                        )}
+                      </div>
+
                       <span className="badge-digital" style={{ background: 'rgba(16, 185, 129, 0.2)', borderColor: '#10b981', color: '#10b981' }}>
                         👑 Recovered Digital Card
                       </span>

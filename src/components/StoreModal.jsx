@@ -20,6 +20,7 @@ import {
 import { CHARACTERS, getAssetUrl } from '../game/data/characters';
 import { characterLicenseService, CHARACTER_PRICES, FREE_USAGE_LIMIT } from '../services/characterLicenseService';
 import PlayerAvatar from './PlayerAvatar';
+import ElementIcon from '../game/components/ElementIcon';
 
 export const StoreModal = ({ isOpen, onClose, userProfile, onPurchaseComplete, initialTab = 'featured' }) => {
   const [activeTab, setActiveTab] = useState(initialTab); // 'featured' | 'characters' | 'season_pass' | 'gems' | 'gold_items' | 'gem_items' | 'daily' | 'promo'
@@ -962,8 +963,12 @@ export const StoreModal = ({ isOpen, onClose, userProfile, onPurchaseComplete, i
                             padding: '2px 6px',
                             borderRadius: '4px',
                             background: 'rgba(255,255,255,0.1)',
-                            color: char.themeColor || '#fff'
+                            color: char.themeColor || '#fff',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
                           }}>
+                            <ElementIcon element={char.element} size={13} />
                             {char.element || 'Elemental'}
                           </span>
                           <span style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)' }}>HP: {char.baseHP || 100}</span>

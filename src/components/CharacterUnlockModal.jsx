@@ -10,6 +10,7 @@ import { economyService } from '../services/economyService';
 import { cosmeticsService } from '../services/cosmeticsService';
 import { soundFX } from '../game/utils/audio';
 import QRScannerModal from './QRScannerModal';
+import ElementIcon from '../game/components/ElementIcon';
 
 export default function CharacterUnlockModal({
   isOpen,
@@ -304,7 +305,10 @@ export default function CharacterUnlockModal({
                   {character.title || 'Duel Champion'}
                 </span>
                 <span className="text-xs text-gray-400">HP: {character.baseHP || 100}</span>
-                <span className="text-xs text-cyan-400 font-mono">{character.element || 'Elemental'}</span>
+                <span className="text-xs text-cyan-400 font-mono inline-flex items-center gap-1">
+                  <ElementIcon element={character.element} size={13} />
+                  {character.element || 'Elemental'}
+                </span>
               </div>
               <h2 className="text-xl font-black text-white tracking-wide mt-1 truncate">
                 {character.name}

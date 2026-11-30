@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Swords, Shield, Heart, Zap } from 'lucide-react';
 import { CHARACTERS, getAssetUrl } from '../data/characters';
 import { soundFX } from '../utils/audio';
+import ElementIcon from './ElementIcon';
 
 export default function CharacterCardModal({ characterId, onClose }) {
   const charData = CHARACTERS[characterId] || CHARACTERS.chynaman;
@@ -85,11 +86,19 @@ export default function CharacterCardModal({ characterId, onClose }) {
               </div>
               
               <div style={{ marginBottom: '12px', background: 'rgba(0,0,0,0.4)', padding: '12px', borderRadius: '8px' }}>
-                <div style={{ fontSize: '0.75rem', color: charData.themeColor, fontWeight: 'bold', marginBottom: '4px' }}>WEAKNESS</div>
-                <div style={{ fontSize: '0.9rem' }}>
-                  {typeof charData?.weakness === 'object' && charData?.weakness !== null
-                    ? `${charData.weakness.icon || '🎯'} ${charData.weakness.type || 'None'} (+${charData.weakness.bonusAP || 10} AP)`
-                    : (charData?.weakness ? `🎯 ${charData.weakness}` : 'None')}
+                <div style={{ fontSize: '0.75rem', color: charData.themeColor, fontWeight: 'bold', marginBottom: '8px' }}>ELEMENT & WEAKNESS</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', fontSize: '0.9rem' }}>
+                  <span style={{ color: '#a1a1aa', fontSize: '0.8rem' }}>ELEMENT:</span>
+                  <ElementIcon element={charData.element} size={18} showLabel />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+                  <span style={{ color: '#a1a1aa', fontSize: '0.8rem' }}>WEAKNESS:</span>
+                  <ElementIcon element={charData.weakness} size={18} />
+                  <span>
+                    {typeof charData?.weakness === 'object' && charData?.weakness !== null
+                      ? `${charData.weakness.type || 'None'} (+${charData.weakness.bonusAP || 10} AP)`
+                      : (charData?.weakness ? charData.weakness : 'None')}
+                  </span>
                 </div>
               </div>
 
@@ -112,7 +121,13 @@ export default function CharacterCardModal({ characterId, onClose }) {
                 <div style={{ display: 'flex', gap: '12px', marginBottom: '12px', fontSize: '0.85rem' }}>
                   {currentCard.data.baseAP && <div><strong>AP:</strong> {currentCard.data.baseAP}</div>}
                   {currentCard.data.multiplier && <div><strong>Hits:</strong> Roll 1 Die × {currentCard.data.multiplier}</div>}
-                  {currentCard.data.element && <div><strong>Type:</strong> {currentCard.data.element}</div>}
+                  {currentCard.data.element && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <strong>Type:</strong>
+                      <ElementIcon element={currentCard.data.element} size={16} />
+                      <span>{currentCard.data.element}</span>
+                    </div>
+                  )}
                 </div>
                 
                 <p style={{ margin: 0, fontSize: '0.9rem', color: 'rgba(255,255,255,0.8)', lineHeight: '1.4' }}>

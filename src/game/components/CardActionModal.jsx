@@ -4,6 +4,7 @@ import { CHARACTERS, ZOMBIE_PROFILE, getAssetUrl } from '../data/characters';
 import { soundFX } from '../utils/audio';
 import { ArrowLeft, Zap, Shield, Sparkles, Flame, Brain, Skull, Heart, Swords, Target, Play, X, Trash2, QrCode, ShoppingBag } from 'lucide-react';
 import CardVFXWrapper from '../kontrola/vfx/CardVFXWrapper';
+import ElementIcon from './ElementIcon';
 
 export default function CardActionModal({
   activePlayer,
@@ -651,7 +652,13 @@ export default function CardActionModal({
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: '1.3rem' }}>{card.icon}</span>
+                          <span style={{ fontSize: '1.3rem', display: 'inline-flex', alignItems: 'center' }}>
+                            {card.iconPath ? (
+                              <img src={getAssetUrl(card.iconPath)} alt={card.name} style={{ width: '22px', height: '22px', objectFit: 'contain' }} />
+                            ) : (
+                              card.icon
+                            )}
+                          </span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                             {(card.category === 'Attack' || card.type === 'ATTACK') && (
                               <span style={{
@@ -1004,7 +1011,9 @@ export default function CardActionModal({
                               <strong style={{ fontSize: '0.82rem', color: '#fff', display: 'block' }}>{target.name}</strong>
                               <span style={{ fontSize: '0.72rem', color: 'var(--neon-gold)' }}>{target.hp} HP</span>
                               {isPoisonAction && ['chynaman', 'chyna', 'kiko', 'poochi', 'kat', 'katsumi', 'bee'].some(k => (target.characterId || target.name || '').toLowerCase().includes(k)) && (
-                                <span style={{ display: 'block', fontSize: '0.68rem', color: '#ff4444', fontWeight: 'bold' }}>☠️ -10 HP Weakness</span>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.68rem', color: '#ff4444', fontWeight: 'bold' }}>
+                                  <ElementIcon element="Poison" size={13} /> -10 HP Weakness
+                                </span>
                               )}
                             </div>
                           </div>

@@ -23,6 +23,7 @@ import ZombieBanner from './ZombieBanner';
 import LocalMatchChatModal from './LocalMatchChatModal';
 import ReviveModal from './ReviveModal';
 import ReviveOfferModal from './ReviveOfferModal';
+import ElementIcon from './ElementIcon';
 import RelationshipSelectModal from './RelationshipSelectModal';
 import EmpireMandateBanner from './EmpireMandateBanner';
 import MasterCommandModal from './MasterCommandModal';
@@ -2375,8 +2376,8 @@ export default function BattleArena({
                               🔋 {p.reserveHp || 0}
                             </span>
                           )}
-                          {p.poisonCards > 0 && <span style={{ color: '#39ff14' }}>☠️ {p.poisonCards}</span>}
-                          {typeof p.burnCount === 'number' && p.burnCount > 0 && <span style={{ color: '#ff4d00' }}>🔥 {p.burnCount}</span>}
+                          {p.poisonCards > 0 && <span style={{ color: '#39ff14', display: 'inline-flex', alignItems: 'center', gap: '3px' }}><ElementIcon element="Poison" size={13} /> {p.poisonCards}</span>}
+                          {typeof p.burnCount === 'number' && p.burnCount > 0 && <span style={{ color: '#ff4d00', display: 'inline-flex', alignItems: 'center', gap: '3px' }}><ElementIcon element="Fire" size={13} /> {p.burnCount}</span>}
                           {p.revealCards && <span style={{ color: '#00f0ff' }} title="Vision X1: Action Cards Revealed!">👁️ Revealed</span>}
                         </div>
                       </div>
@@ -2641,10 +2642,10 @@ export default function BattleArena({
                         <span style={{ color: '#FBC80D', fontWeight: 'bold' }}>⚡{p.energyTokens}</span>
                         <span style={{ color: '#FBC80D', fontWeight: 'bold' }}>💎{p.crystals}</span>
                         {p.poisonCards > 0 && (
-                          <span style={{ color: '#39ff14', fontWeight: 'bold' }}>☠️{p.poisonCards}</span>
+                          <span style={{ color: '#39ff14', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '2px' }}><ElementIcon element="Poison" size={12} />{p.poisonCards}</span>
                         )}
                         {p.burnCount > 0 && (
-                          <span style={{ color: '#ff4d00', fontWeight: 'bold' }}>🔥{p.burnCount}</span>
+                          <span style={{ color: '#ff4d00', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '2px' }}><ElementIcon element="Fire" size={12} />{p.burnCount}</span>
                         )}
                       </div>
                     </div>
@@ -3169,7 +3170,13 @@ export default function BattleArena({
                     }}
                   >
                     <div className="p-card-top-bar">
-                      <span className="p-card-icon">{card.icon}</span>
+                      <span className="p-card-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                        {card.iconPath ? (
+                          <img src={getAssetUrl(card.iconPath)} alt={card.name} style={{ width: '22px', height: '22px', objectFit: 'contain' }} />
+                        ) : (
+                          card.icon
+                        )}
+                      </span>
                       <span className="p-card-cat-badge">{card.category}</span>
                       <span className="p-card-cost-pill">{card.costET} ET</span>
                     </div>
@@ -3371,8 +3378,12 @@ export default function BattleArena({
                     onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.08)'}
                     onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
                   >
-                    <div className="card-icon" style={{ fontSize: '2rem', marginBottom: '8px' }}>
-                      {card.icon}
+                    <div className="card-icon" style={{ fontSize: '2rem', marginBottom: '8px', display: 'flex', justifyContent: 'center' }}>
+                      {card.iconPath ? (
+                        <img src={getAssetUrl(card.iconPath)} alt={card.name} style={{ width: '36px', height: '36px', objectFit: 'contain' }} />
+                      ) : (
+                        card.icon
+                      )}
                     </div>
                     <div className="card-name" style={{ fontWeight: 'bold', marginBottom: '4px', fontSize: '0.9rem' }}>
                       {card.name}
@@ -3540,7 +3551,9 @@ export default function BattleArena({
               boxShadow: '0 0 50px rgba(255, 77, 0, 0.55)',
               fontFamily: 'Barlow Condensed, sans-serif'
             }}>
-              <div style={{ fontSize: '3.5rem', marginBottom: '8px' }}>🔥</div>
+              <div style={{ marginBottom: '8px', display: 'flex', justifyContent: 'center' }}>
+                <ElementIcon element="Fire" size={54} />
+              </div>
               <h2 style={{
                 color: '#ff7700',
                 fontSize: '2.2rem',

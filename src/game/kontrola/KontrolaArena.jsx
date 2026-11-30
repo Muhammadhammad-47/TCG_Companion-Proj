@@ -14,6 +14,7 @@ import ReviveOfferModal from '../components/ReviveOfferModal';
 import RelationshipSelectModal from '../components/RelationshipSelectModal';
 import EmpireMandateBanner from '../components/EmpireMandateBanner';
 import MasterCommandModal from '../components/MasterCommandModal';
+import ElementIcon from '../components/ElementIcon';
 import {
   createMatch, joinMatch, subscribeToMatch, requestJoin, takeTurn, broadcastState,
   advertiseRoom, closeRoom, subscribeToGlobalLobby, broadcastLeave, requestSync,
@@ -5738,12 +5739,15 @@ export default function KontrolaArena() {
                                   position: 'absolute',
                                   bottom: -2,
                                   right: -2,
-                                  fontSize: '0.8rem',
-                                  background: '#000',
+                                  background: 'rgba(0,0,0,0.85)',
                                   borderRadius: '50%',
-                                  padding: '1px'
+                                  padding: '2px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  border: '1px solid rgba(255,255,255,0.2)'
                                 }}>
-                                  {icon}
+                                  <ElementIcon element={char.element} size={14} />
                                 </span>
                               </div>
 
@@ -5818,11 +5822,11 @@ export default function KontrolaArena() {
                               </span>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.76rem', color: 'rgba(255,255,255,0.7)', marginTop: '2px', flexWrap: 'wrap' }}>
-                              <span>Element: <strong style={{ color: '#fff' }}>{elementIcons[currentWarrior.element]} {currentWarrior.element}</strong></span>
+                              <span>Element: <strong style={{ color: '#fff', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><ElementIcon element={currentWarrior.element} size={14} /> {currentWarrior.element}</strong></span>
                               <span>HP: <strong style={{ color: '#34d399' }}>{currentWarrior.hp || 100}</strong></span>
                               <span>Innate DP: <strong style={{ color: '#60a5fa' }}>{currentWarrior.innateDP || 10}</strong></span>
                               <span>Mind: <strong style={{ color: '#c084fc' }}>{currentWarrior.mind || 4}</strong></span>
-                              <span>Weakness: <strong style={{ color: currentWarrior.weakness ? '#f87171' : 'rgba(255,255,255,0.7)' }}>{currentWarrior.weakness ? `${currentWarrior.weakness} (-10 HP)` : 'None'}</strong></span>
+                              <span>Weakness: <strong style={{ color: currentWarrior.weakness ? '#f87171' : 'rgba(255,255,255,0.7)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>{currentWarrior.weakness ? <><ElementIcon element={currentWarrior.weakness} size={14} /> {currentWarrior.weakness} (-10 HP)</> : 'None'}</strong></span>
                             </div>
                           </div>
                         </div>
@@ -9237,7 +9241,10 @@ export default function KontrolaArena() {
                           </div>
                         </div>
                         <div style={{ fontWeight: 'bold', marginTop: '10px' }}>{char.name}</div>
-                        <div style={{ fontSize: '0.8rem', color: char.themeColor }}>{char.element}</div>
+                        <div style={{ fontSize: '0.8rem', color: char.themeColor, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                          <ElementIcon element={char.element} size={14} />
+                          <span>{char.element}</span>
+                        </div>
                         <div style={{ fontSize: '0.65rem', marginTop: '4px', fontWeight: 'bold' }}>
                           {lic.isUnlocked ? (
                             <span style={{ color: '#10b981' }}>👑 UNLIMITED</span>
