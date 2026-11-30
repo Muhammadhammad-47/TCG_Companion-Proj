@@ -1,0 +1,389 @@
+/* ==========================================================================
+   CautionModePage.css — Single Player Caution Mode & Hybrid Play
+   ========================================================================== */
+
+.caution-container {
+  min-height: 100vh;
+  width: 100%;
+  background: radial-gradient(circle at 50% 10%, #1e1205 0%, #0a0602 50%, #050301 100%);
+  color: #f3f4f6;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  padding: 20px 24px 60px;
+  box-sizing: border-box;
+}
+
+.caution-header {
+  max-width: 1080px;
+  margin: 0 auto 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 149, 0, 0.25);
+  padding-bottom: 16px;
+}
+
+.caution-back-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 149, 0, 0.12);
+  border: 1px solid rgba(255, 149, 0, 0.35);
+  color: #ffaa33;
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.caution-back-btn:hover {
+  background: rgba(255, 149, 0, 0.25);
+  transform: translateX(-2px);
+}
+
+.caution-title-group {
+  text-align: center;
+}
+
+.caution-title {
+  font-size: 1.85rem;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #ffaa33;
+  text-shadow: 0 0 16px rgba(255, 149, 0, 0.45);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+}
+
+.caution-subtitle {
+  font-size: 0.95rem;
+  color: #cbd5e1;
+  margin-top: 4px;
+}
+
+/* Tab Switcher */
+.caution-tabs {
+  max-width: 650px;
+  margin: 0 auto 32px;
+  display: flex;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 149, 0, 0.3);
+  border-radius: 16px;
+  padding: 6px;
+  gap: 8px;
+}
+
+.caution-tab-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  padding: 12px 18px;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.caution-tab-btn.active {
+  background: linear-gradient(135deg, #ff9500 0%, #e07b00 100%);
+  color: #0b0702;
+  box-shadow: 0 4px 14px rgba(255, 149, 0, 0.35);
+}
+
+.caution-tab-btn:hover:not(.active) {
+  background: rgba(255, 149, 0, 0.1);
+  color: #ffaa33;
+}
+
+/* Card Section Boxes */
+.caution-content-area {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.caution-card {
+  background: rgba(18, 12, 6, 0.85);
+  border: 1px solid rgba(255, 149, 0, 0.25);
+  border-radius: 20px;
+  padding: 24px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(10px);
+}
+
+/* Code Display Box */
+.caution-code-banner {
+  background: linear-gradient(135deg, rgba(255, 149, 0, 0.15) 0%, rgba(20, 10, 0, 0.4) 100%);
+  border: 1px dashed rgba(255, 149, 0, 0.5);
+  border-radius: 16px;
+  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.caution-code-val {
+  font-family: "Courier New", Courier, monospace;
+  font-size: 2.2rem;
+  font-weight: 900;
+  color: #ffaa33;
+  letter-spacing: 6px;
+  text-shadow: 0 0 12px rgba(255, 149, 0, 0.5);
+}
+
+/* Leaderboard */
+.caution-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 16px;
+}
+
+.caution-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.caution-table th {
+  text-align: left;
+  padding: 12px 16px;
+  color: #ffaa33;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border-bottom: 1px solid rgba(255, 149, 0, 0.2);
+}
+
+.caution-table td {
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  vertical-align: middle;
+}
+
+.caution-table tr:hover td {
+  background: rgba(255, 149, 0, 0.04);
+}
+
+/* Badges */
+.badge-digital {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(6, 182, 212, 0.15);
+  color: #22d3ee;
+  border: 1px solid rgba(6, 182, 212, 0.4);
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.badge-physical {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+/* Interactive Score Adjusters */
+.caution-score-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.caution-btn-round {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(255, 149, 0, 0.15);
+  border: 1px solid rgba(255, 149, 0, 0.35);
+  color: #ffaa33;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-weight: 700;
+  transition: all 0.15s ease;
+}
+
+.caution-btn-round:hover {
+  background: rgba(255, 149, 0, 0.3);
+  transform: scale(1.05);
+}
+
+.caution-score-val {
+  font-size: 1.25rem;
+  font-weight: 800;
+  min-width: 48px;
+  text-align: center;
+  color: #ffffff;
+}
+
+/* Digital Card Tracker Panel */
+.caution-recovered-card {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+@media (max-width: 768px) {
+  .caution-recovered-card {
+    grid-template-columns: 1fr;
+  }
+}
+
+.caution-card-preview {
+  background: rgba(0, 0, 0, 0.6);
+  border: 2px solid rgba(255, 149, 0, 0.4);
+  border-radius: 18px;
+  overflow: hidden;
+  text-align: center;
+  padding: 16px;
+  box-shadow: 0 0 24px rgba(255, 149, 0, 0.2);
+}
+
+.caution-card-img {
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+.caution-card-name {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #ffaa33;
+}
+
+.caution-card-title {
+  font-size: 0.85rem;
+  color: #94a3b8;
+  margin-bottom: 12px;
+}
+
+/* Quick Adjust Grid */
+.caution-adjust-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.caution-adjust-btn {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 149, 0, 0.25);
+  color: #ffaa33;
+  padding: 8px 4px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.caution-adjust-btn:hover {
+  background: rgba(255, 149, 0, 0.2);
+  border-color: #ffaa33;
+}
+
+.caution-adjust-btn.minus {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.3);
+}
+
+.caution-adjust-btn.minus:hover {
+  background: rgba(248, 113, 113, 0.15);
+  border-color: #f87171;
+}
+
+/* Verification Banner */
+.caution-verify-success {
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  color: #4ade80;
+  border-radius: 12px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.caution-verify-fail {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #f87171;
+  border-radius: 12px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+/* Primary Action Buttons */
+.caution-cta-btn {
+  background: linear-gradient(135deg, #ff9500 0%, #e07b00 100%);
+  color: #0d0702;
+  font-weight: 800;
+  font-size: 1.05rem;
+  padding: 12px 24px;
+  border-radius: 12px;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.2s ease;
+  box-shadow: 0 4px 16px rgba(255, 149, 0, 0.3);
+}
+
+.caution-cta-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(255, 149, 0, 0.45);
+}
+
+.caution-cta-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.caution-secondary-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f3f4f6;
+  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s ease;
+}
+
+.caution-secondary-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}

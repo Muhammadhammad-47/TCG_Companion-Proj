@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
-import { Send, X, Bot, Swords, ArrowLeft, ThumbsUp, ThumbsDown, User, Shield, LogOut, Check, Trophy, Settings, Music, Lock, MessageSquare, ShoppingBag, Upload } from 'lucide-react';
+import { Send, X, Bot, Swords, ArrowLeft, ThumbsUp, ThumbsDown, User, Shield, LogOut, Check, Trophy, Settings, Music, Lock, MessageSquare, ShoppingBag, Upload, AlertTriangle } from 'lucide-react';
 import axios from 'axios';
 import { Groq } from 'groq-sdk';
 import './App.css';
@@ -8,6 +8,7 @@ import './pages/GamePage.css';
 import './styles/card-effects.css';
 import { presetQuestions } from './questions.js';
 import GamePage from './pages/GamePage.jsx';
+import CautionModePage from './pages/CautionModePage.jsx';
 import { ScaleWrapper } from './components/ScaleWrapper.jsx';
 import { DynamicScaleWrapper } from './components/DynamicScaleWrapper.jsx';
 import { CHAT_AVATARS, getViseme, getVisemeFileForChar, preloadCharacterVisemes } from './chatAvatars';
@@ -2155,6 +2156,36 @@ export function Hub() {
 
               <button
                 className="btn-enter-game-cta"
+                onClick={() => navigate('/caution')}
+                style={{ 
+                  width: '100%', 
+                  padding: '30px 40px', 
+                  borderRadius: '24px', 
+                  background: 'linear-gradient(180deg, rgba(20, 10, 0, 0.9) 0%, rgba(10, 5, 0, 0.95) 100%)',
+                  border: '2px solid #ff9500',
+                  color: 'var(--text-main)',
+                  position: 'relative',
+                  cursor: 'pointer',
+                  transition: 'all 0.3s ease',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+              >
+                <div style={{ marginRight: '20px', display: 'flex', alignItems: 'center', color: '#ff9500' }}>
+                  <AlertTriangle size={48} />
+                </div>
+                <div style={{ textAlign: 'left' }}>
+                  <div style={{ fontSize: '2.2rem', fontWeight: 'bold', marginBottom: '8px', color: 'var(--text-main)' }}>
+                    Caution Mode
+                  </div>
+                  <div style={{ fontSize: '1.2rem', opacity: 0.8, fontWeight: 'normal', color: 'var(--text-muted)' }}>
+                    Single Player · Digital Card Recovery & Auto-Sync
+                  </div>
+                </div>
+              </button>
+
+              <button
+                className="btn-enter-game-cta"
                 onClick={() => {
                   if (!canAccessModule('kontrola', appSettings, userProfile)) {
                     setIsStoreOpen(true);
@@ -2606,6 +2637,7 @@ function App() {
         <Route path="/" element={<ProtectedRoute><Hub /></ProtectedRoute>} />
         <Route path="/chat" element={<ProtectedRoute><Chat onBack={() => navigate('/')} /></ProtectedRoute>} />
         <Route path="/game" element={<ProtectedRoute><GamePage /></ProtectedRoute>} />
+        <Route path="/caution" element={<ProtectedRoute><CautionModePage /></ProtectedRoute>} />
         <Route path="/kontrola" element={<ProtectedRoute><KontrolaArena /></ProtectedRoute>} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/admin/*" element={<AdminPage />} />
