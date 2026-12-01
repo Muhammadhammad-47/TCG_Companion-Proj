@@ -128,6 +128,48 @@ export async function fetchGameRoom(roomCode) {
 }
 
 /**
+ * Subscribe to real-time updates for a Score Calculator room by room code
+ * @param {string} roomCode - 6-character room code
+ * @param {Function} onUpdate - Callback receiving updated game_state
+ * @returns {Function} Unsubscribe cleanup function
+ */
+export function subscribeToGameRoom(roomCode, onUpdate) {
+  const cleanCode = (roomCode || '').toUpperCase().trim();
+  if (!supabase || !cleanCode) {
+    return () => {};
+  }
+
+  try {
+    const channel = supabase
+      .channel(`caution_room_${cleanCode}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'active_game_rooms',
+          filter: `room_code=eq.${cleanCode}`
+        },
+        (payload) => {
+          if (payload?.new?.game_state && typeof onUpdate === 'function') {
+            onUpdate(payload.new.game_state);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      try {
+        supabase.removeChannel(channel);
+      } catch (e) {}
+    };
+  } catch (err) {
+    console.warn('subscribeToGameRoom error:', err);
+    return () => {};
+  }
+}
+
+/**
  * Delete a game room when game ends
  * @param {string} roomCode - Room code
  * @returns {Object} { success } or { error }

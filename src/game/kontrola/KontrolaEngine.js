@@ -1614,13 +1614,14 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       if (newDefenderState.sacredProtection) {
         log += ` ✨ SHIELD SACRED PROTECTION negated ${cardName} on ${newDefenderState.name}! (0 Poison stacks, status negated).`;
       } else {
+        const hasPoisonWeak = hasPoisonWeakness(newDefenderState);
         newDefenderState.poisonCount = (newDefenderState.poisonCount || 0) + stacks;
         newDefenderState.justPoisoned = true; // Mark target as just infected so ongoing damage begins on subsequent turn
-        const hasPoisonWeak = hasPoisonWeakness(newDefenderState);
         const weaknessPenalty = hasPoisonWeak ? 10 : 0;
         const totalInitialDamage = initialDamage + weaknessPenalty;
         newDefenderState.hp = Math.max(0, newDefenderState.hp - totalInitialDamage);
-        if (newDefenderState.hp <= 0) {
+        // If target reached 5+ Poison stacks, they transform into a Zombie (40 HP) rather than being defeated
+        if (newDefenderState.hp <= 0 && newDefenderState.poisonCount < 5) {
           newDefenderState.isDefeated = true;
         }
         log += ` ☠️ ${cardName} hit ${newDefenderState.name}! Initial damage: -${initialDamage} HP` +
@@ -1641,6 +1642,10 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     if (beforeCount >= 5 && newAttackerState.poisonCount < 5) {
       log += ` Cured from Zombie Mode! Returning to normal player state.`;
       newAttackerState.hp = newAttackerState.preZombieHp || 100;
+      newAttackerState.isZombie = false;
+      if (newAttackerState.preZombieWeakness) {
+        newAttackerState.weakness = newAttackerState.preZombieWeakness;
+      }
     }
     if (cardName.includes('CLEANSE')) {
       newAttackerState.hp = Math.min(newAttackerState.maxHp || 100, newAttackerState.hp + 20);
@@ -1753,6 +1758,14 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       newAttackerState.hp = reviveHP;
       newAttackerState.maxHp = lvlCap;
       newAttackerState.isDefeated = false;
+      newAttackerState.poisonCount = 0;
+      newAttackerState.burnCount = 0;
+      newAttackerState.sleepTurns = 0;
+      newAttackerState.justPoisoned = false;
+      newAttackerState.isZombie = false;
+      if (newAttackerState.preZombieWeakness) {
+        newAttackerState.weakness = newAttackerState.preZombieWeakness;
+      }
       log += ` 🌟 ${newAttackerState.name} was REVIVED! Restored to ${reviveHP} HP (50% of original HP).`;
     } else {
       log += ` REVIVE card failed! ${newAttackerState.name} is not defeated. Card wasted.`;
@@ -1966,6 +1979,9 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     newDefenderState.preZombieHp = newDefenderState.hp;
     newDefenderState.hp = 40;
     newDefenderState.isZombie = true;
+    newDefenderState.isDefeated = false;
+    newDefenderState.isExile = false;
+    newDefenderState.canBeRevivedAsExile = false;
     newDefenderState.preZombieWeakness = newDefenderState.weakness;
     newDefenderState.weakness = 'Lightning and Fire';
     log += ` ⚠️ ${newDefenderState.name} reached 5 Poison cards and TRANSFORMED INTO A ZOMBIE (40 HP)! Gained Lightning and Fire weakness (-10 HP on initial attacks)!`;
@@ -1974,6 +1990,9 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     newAttackerState.preZombieHp = newAttackerState.hp;
     newAttackerState.hp = 40;
     newAttackerState.isZombie = true;
+    newAttackerState.isDefeated = false;
+    newAttackerState.isExile = false;
+    newAttackerState.canBeRevivedAsExile = false;
     newAttackerState.preZombieWeakness = newAttackerState.weakness;
     newAttackerState.weakness = 'Lightning and Fire';
     log += ` ⚠️ ${newAttackerState.name} reached 5 Poison cards and TRANSFORMED INTO A ZOMBIE (40 HP)! Gained Lightning and Fire weakness (-10 HP on initial attacks)!`;

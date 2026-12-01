@@ -835,6 +835,10 @@ Do I have to use my Fate Card immediately?
 No, a player can hold on to the Fate Card, until it is necessary to use.
 
 
+When do Fate Cards appear?
+Fate Cards are earned whenever a player rolls doubles on ANY two-dice roll — regardless of whether the player is Attacking (Attack X1 & X2, Fire Flames X1 & X2, Lightning X1 & X2, and any attack move requiring a two-dice roll) or Defending (any and all two-dice rolls, including rolling doubles to extinguish flames when affected by a Fire Flame attack).
+
+
 TYPES:
 * Receive one Energy Token.
 * You have been poisoned. Receive one Poison Card.

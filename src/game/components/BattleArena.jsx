@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { CHARACTERS, ZOMBIE_PROFILE, getAssetUrl, CHARACTER_LEVEL_MATRIX, getCharacterLevelData } from '../data/characters';
 import { ACTION_CARDS, GAME_LIMITS } from '../data/cards';
+import { generateFateDeck } from '../data/fateCards';
 import { resolveDiceCombat, advanceTurn, checkZombieStatus, drawRandomCards } from '../utils/gameEngine';
 import { tradeWithAlly, generatePurchasedCharacterMoves, createExileRelationship } from '../kontrola/KontrolaEngine';
 import { soundFX } from '../utils/audio';
@@ -348,6 +349,10 @@ export default function BattleArena({
           ...p,
           isDefeated: false,
           hp: reviveModalData.reviveHP,
+          poisonCards: 0,
+          burnCount: 0,
+          sleepTurns: 0,
+          isZombie: false,
           actionCardsHand: newHand,
           reviveHandled: true
         };
@@ -1983,10 +1988,15 @@ export default function BattleArena({
       setIsExtinguishRolling(false);
       setExtinguishResult({ success: isDoubles, d1, d2, damage: isDoubles ? 0 : burnDmg });
 
+      const drawnFate = isDoubles ? generateFateDeck()[0] : null;
       const updatedPlayers = players.map(p => {
         if (p.id === activePlayer.id) {
           if (isDoubles) {
-            return { ...p, burnCount: 0 };
+            return {
+              ...p,
+              burnCount: 0,
+              fateCardsHand: drawnFate ? [...(p.fateCardsHand || []), drawnFate] : (p.fateCardsHand || [])
+            };
           } else {
             const newHp = Math.max(0, p.hp - burnDmg);
             return { ...p, hp: newHp, isDefeated: newHp <= 0, reviveHandled: newHp <= 0 ? false : p.reviveHandled };
@@ -1999,7 +2009,7 @@ export default function BattleArena({
         turn: turnNum,
         actor: activePlayer.name,
         action: isDoubles
-          ? `💧 Rolled doubles [${d1}, ${d2}] and EXTINGUISHED the fire! 0 damage taken.`
+          ? `💧 Rolled doubles [${d1}, ${d2}] and EXTINGUISHED the fire! 0 damage taken.${drawnFate ? ` 🌟 Claimed Fate Card #${drawnFate.cardNumber} (${drawnFate.title})!` : ''}`
           : `🔥 Rolled [${d1}, ${d2}] (need doubles) - Extinguish failed! Took -${burnDmg} HP burn damage. Burn continues!`,
         type: isDoubles ? 'heal' : 'burn',
         amount: isDoubles ? '0 HP' : `-${burnDmg} HP`
@@ -2251,6 +2261,27 @@ export default function BattleArena({
           </div>
 
           <div className="hud-actions-group">
+            {roomCode && (
+              <button
+                className="btn-hud-undo"
+                onClick={() => {
+                  try {
+                    navigator.clipboard?.writeText(roomCode);
+                  } catch (e) {}
+                }}
+                style={{
+                  borderColor: 'rgba(255, 170, 51, 0.7)',
+                  color: '#ffaa33',
+                  background: 'rgba(255, 149, 0, 0.12)',
+                  fontWeight: '800',
+                  letterSpacing: '1px'
+                }}
+                title="Score Calculator Room Code — Share with Caution Mode players to sync live score & card history (Click to copy)"
+              >
+                <span>ROOM: {roomCode}</span>
+              </button>
+            )}
+
             <label
               className="btn-hud-undo"
               style={{

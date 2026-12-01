@@ -47,6 +47,8 @@ import { cosmeticsService } from '../../services/cosmeticsService';
 import { characterLicenseService, FREE_USAGE_LIMIT } from '../../services/characterLicenseService';
 import CharacterUnlockModal from '../../components/CharacterUnlockModal';
 import ReserveEnergyModal from '../components/ReserveEnergyModal';
+import FateCardModal from '../components/FateCardModal';
+import { generateFateDeck, getFateCardImageUrl } from '../data/fateCards';
 import QRScannerModal from '../../components/QRScannerModal';
 import { StoreModal } from '../../components/StoreModal';
 import AdModal from '../../components/AdModal';
@@ -490,6 +492,7 @@ export default function KontrolaArena() {
   const [isReserveModalOpen, setIsReserveModalOpen] = useState(false);
   const [isReserveQRScannerOpen, setIsReserveQRScannerOpen] = useState(false);
   const [isCharacterQRScannerOpen, setIsCharacterQRScannerOpen] = useState(false);
+  const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
 
   // Synchronized Combat Clash & Dice
   const [activeCombat, setActiveCombat] = useState(null);
@@ -687,6 +690,7 @@ export default function KontrolaArena() {
   const isPendingSecondAttack = Boolean(gameState?.pendingAttackX2For === playerId);
   const myCharacter = gameState?.characterStates?.[playerId] || KONTROLA_CHARACTERS[selectedCharacter];
   const myHand = gameState?.hands?.[playerId] || [];
+  const myFateCards = gameState?.fateHands?.[playerId] || [];
 
   // Capture all browser console logs for this player during the match
   useEffect(() => {
@@ -2146,11 +2150,16 @@ export default function KontrolaArena() {
           nextState.deck = updatedDeck;
           nextState.hands = hands;
           nextState.characterStates = initialCharacterStates;
+          nextState.fateDeck = generateFateDeck();
+          nextState.fateHands = {};
+          nextState.players.forEach((pId) => {
+            nextState.fateHands[pId] = [];
+          });
 
           if (isHostRef.current) {
             setTimeout(() => {
               enqueueHostAction({ actionType: 'START_MATCH' });
-            }, 3000);
+            }, 4200);
           }
 
           // Turn goes back to the winner (the first person who picked)
@@ -2221,6 +2230,15 @@ export default function KontrolaArena() {
           nextState.deck = updatedDeck;
           nextState.hands = hands;
           nextState.characterStates = initialCharacterStates;
+        }
+        if (!nextState.fateDeck || nextState.fateDeck.length === 0) {
+          nextState.fateDeck = generateFateDeck();
+        }
+        if (!nextState.fateHands) {
+          nextState.fateHands = {};
+          (nextState.players || []).forEach((pId) => {
+            if (!nextState.fateHands[pId]) nextState.fateHands[pId] = [];
+          });
         }
         nextState.status = 'active';
         broadcastState(matchIdRef.current, nextState);
@@ -2328,6 +2346,12 @@ export default function KontrolaArena() {
           isDefeated: false,
           isExile: false,
           canBeRevivedAsExile: false,
+          poisonCount: 0,
+          burnCount: 0,
+          sleepTurns: 0,
+          justPoisoned: false,
+          isZombie: false,
+          weakness: victimChar.preZombieWeakness || victimChar.weakness,
           crystals: Math.max(1, victimChar.crystals || 1)
         };
 
@@ -2368,6 +2392,8 @@ export default function KontrolaArena() {
         let nextLogs = [...(currentState.logs || [])];
         let nextTurn = currentState.turn;
         let matchWinner = currentState.winner || null;
+        let nextFateDeck = currentState.fateDeck && currentState.fateDeck.length > 0 ? [...currentState.fateDeck] : generateFateDeck();
+        let nextFateHands = { ...(currentState.fateHands || {}) };
 
         if (extinguished) {
           updatedCharStates[actorId] = {
@@ -2375,6 +2401,13 @@ export default function KontrolaArena() {
             burnCount: 0
           };
           nextLogs.unshift(`💧 ${char.name} rolled doubles [${rolls[0]}, ${rolls[1]}] and EXTINGUISHED the fire! 0 damage taken.`);
+          if (rolls && rolls.length >= 2 && rolls[0] === rolls[1]) {
+            const drawnFate = nextFateDeck.shift();
+            if (drawnFate) {
+              nextFateHands[actorId] = [...(nextFateHands[actorId] || []), drawnFate];
+              nextLogs.unshift(`🌟 [FATE CARD] ${char.name} rolled doubles [${rolls[0]}, ${rolls[1]}] while extinguishing flames and claimed #${drawnFate.cardNumber} (${drawnFate.title})!`);
+            }
+          }
         } else {
           const dmg = damage || ((char.burnCount || 1) * 10);
           const newHp = Math.max(0, char.hp - dmg);
@@ -2444,6 +2477,8 @@ export default function KontrolaArena() {
         const nextState = {
           ...currentState,
           characterStates: updatedCharStates,
+          fateDeck: nextFateDeck,
+          fateHands: nextFateHands,
           logs: nextLogs,
           turn: nextTurn,
           winner: matchWinner
@@ -2547,7 +2582,13 @@ export default function KontrolaArena() {
           hp: restoredHp,
           isDefeated: false,
           isExile: true,
-          canBeRevivedAsExile: false
+          canBeRevivedAsExile: false,
+          poisonCount: 0,
+          burnCount: 0,
+          sleepTurns: 0,
+          justPoisoned: false,
+          isZombie: false,
+          weakness: exileChar.preZombieWeakness || exileChar.weakness
         };
 
         const nextState = {
@@ -3121,6 +3162,203 @@ export default function KontrolaArena() {
           ...state,
           activeDefenseState: null
         };
+        pendingStateRef.current = nextState;
+        gameStateRef.current = nextState;
+        broadcastState(matchIdRef.current, nextState);
+        return nextState;
+      }
+
+      if (payload.actionType === 'DRAW_FATE_CARD') {
+        const { actorId, reason } = payload;
+        const nextState = { ...currentState };
+        if (!nextState.fateDeck || nextState.fateDeck.length === 0) {
+          nextState.fateDeck = generateFateDeck();
+        }
+        const drawnCard = nextState.fateDeck.shift();
+        nextState.fateHands = nextState.fateHands || {};
+        if (!nextState.fateHands[actorId]) nextState.fateHands[actorId] = [];
+        nextState.fateHands[actorId].push(drawnCard);
+
+        const actorName = nextState.playerNames?.[actorId] || nextState.characterStates?.[actorId]?.name || actorId;
+        const reasonText = reason === 'doubles' ? 'rolled COMBAT DOUBLES and claimed' : 'drew';
+        nextState.logs = [
+          `🌟 [FATE CARD] ${actorName} ${reasonText} #${drawnCard.cardNumber} (${drawnCard.title})!`,
+          ...(nextState.logs || [])
+        ];
+        pendingStateRef.current = nextState;
+        gameStateRef.current = nextState;
+        broadcastState(matchIdRef.current, nextState);
+        return nextState;
+      }
+
+      if (payload.actionType === 'PLAY_FATE_CARD') {
+        const { actorId, card, targetId, rollData } = payload;
+        const nextState = {
+          ...currentState,
+          characterStates: { ...(currentState.characterStates || {}) },
+          hands: { ...(currentState.hands || {}) },
+          fateHands: { ...(currentState.fateHands || {}) }
+        };
+        const pHand = [...(nextState.fateHands[actorId] || [])];
+        const cardIndex = pHand.findIndex(c => c.instanceId === card.instanceId || c.cardNumber === card.cardNumber);
+        if (cardIndex === -1) {
+          return currentState;
+        }
+        pHand.splice(cardIndex, 1);
+        nextState.fateHands[actorId] = pHand;
+
+        const actorName = nextState.playerNames?.[actorId] || nextState.characterStates?.[actorId]?.name || actorId;
+        const targetName = targetId ? (nextState.playerNames?.[targetId] || nextState.characterStates?.[targetId]?.name || targetId) : 'Opponent';
+        if (nextState.characterStates[actorId]) {
+          nextState.characterStates[actorId] = { ...nextState.characterStates[actorId] };
+        }
+        if (targetId && nextState.characterStates[targetId]) {
+          nextState.characterStates[targetId] = { ...nextState.characterStates[targetId] };
+        }
+        const actorChar = nextState.characterStates[actorId];
+        const targetChar = targetId ? nextState.characterStates[targetId] : null;
+
+        let effectLog = `✨ [FATE CARD ACTIVATED] ${actorName} played #${card.cardNumber} (${card.title})!`;
+
+        switch (card.cardNumber) {
+          case 1:
+          case 18:
+            if (actorChar) {
+              actorChar.hp = Math.min(actorChar.maxHp || 100, (actorChar.hp || 0) + 10);
+              effectLog += ` Restored +10 HP (HP: ${actorChar.hp})!`;
+            }
+            break;
+          case 2:
+          case 19:
+            if (targetId && nextState.hands?.[targetId]) {
+              const half = Math.ceil(nextState.hands[targetId].length / 2);
+              nextState.hands[targetId] = nextState.hands[targetId].slice(half);
+              effectLog += ` ${targetName} removed half their hand!`;
+            }
+            break;
+          case 4:
+            if (targetChar) {
+              targetChar.poisonCount = (targetChar.poisonCount || 0) + 1;
+              effectLog += ` ${targetName} received Poison X1!`;
+            }
+            break;
+          case 5:
+            if (targetChar) {
+              targetChar.poisonCount = (targetChar.poisonCount || 0) + 2;
+              effectLog += ` ${targetName} received Poison X2!`;
+            }
+            break;
+          case 6:
+            if (targetChar && actorChar) {
+              const stolen = Math.min(targetChar.energyTokens || 0, 2);
+              targetChar.energyTokens = Math.max(0, (targetChar.energyTokens || 0) - stolen);
+              actorChar.energyTokens = (actorChar.energyTokens || 0) + stolen;
+              effectLog += ` Stole ${stolen} Energy Tokens from ${targetName}!`;
+            }
+            break;
+          case 7:
+            if (targetChar && actorChar) {
+              const stolen = Math.min(targetChar.energyTokens || 0, 3);
+              targetChar.energyTokens = Math.max(0, (targetChar.energyTokens || 0) - stolen);
+              actorChar.energyTokens = (actorChar.energyTokens || 0) + stolen;
+              effectLog += ` Stole ${stolen} Energy Tokens from ${targetName}!`;
+            }
+            break;
+          case 8:
+            if (actorChar) {
+              actorChar.hasNoWeaknessShield = true;
+              effectLog += ` ${actorName} gained elemental weakness immunity!`;
+            }
+            break;
+          case 9:
+            if (actorChar) {
+              actorChar.retreatSpeed = (actorChar.retreatSpeed || 0) + 1;
+              effectLog += ` ${actorName} Retreat Speed increased by +1!`;
+            }
+            break;
+          case 10:
+            if (targetChar && actorChar) {
+              const tempHp = actorChar.hp;
+              actorChar.hp = targetChar.hp;
+              targetChar.hp = tempHp;
+              effectLog += ` Swapped HP with ${targetName}! (${actorName}: ${actorChar.hp} HP, ${targetName}: ${targetChar.hp} HP)`;
+            }
+            break;
+          case 11:
+            if (actorChar && rollData?.roll) {
+              const r = rollData.roll;
+              if (r <= 2) {
+                actorChar.hp = Math.max(1, (actorChar.hp || 0) - 20);
+                effectLog += ` Fate Roll [${r}]: Lost -20 HP!`;
+              } else if (r <= 4) {
+                actorChar.hp = Math.min(actorChar.maxHp || 100, (actorChar.hp || 0) + 20);
+                effectLog += ` Fate Roll [${r}]: Recovered +20 HP!`;
+              } else {
+                actorChar.energyTokens = (actorChar.energyTokens || 0) + 1;
+                effectLog += ` Fate Roll [${r}]: Gained +1 Energy Token!`;
+              }
+            }
+            break;
+          case 15:
+            (nextState.players || []).forEach(pId => {
+              const pChar = nextState.characterStates?.[pId];
+              if (pChar && (pChar.hp || 0) > 0) {
+                pChar.hp = Math.max(1, pChar.hp - 20);
+              }
+            });
+            effectLog += ` Global Disaster: Every character suffered -20 HP!`;
+            break;
+          case 16:
+            if (actorChar && rollData?.outcome?.includes('JACKPOT')) {
+              actorChar.energyTokens = (actorChar.energyTokens || 0) + 3;
+              effectLog += ` Triple Match! +3 Energy Tokens awarded!`;
+            } else {
+              effectLog += ` Dice roll: ${rollData?.roll || 'complete'}.`;
+            }
+            break;
+          case 17:
+            if (targetId && nextState.hands?.[targetId]?.length > 0) {
+              const targetHand = [...nextState.hands[targetId]];
+              const randIdx = Math.floor(Math.random() * targetHand.length);
+              const [stolenCard] = targetHand.splice(randIdx, 1);
+              nextState.hands[targetId] = targetHand;
+              nextState.hands[actorId] = [...(nextState.hands[actorId] || []), stolenCard];
+              effectLog += ` Stole 1 Action Card from ${targetName}'s hand!`;
+            } else {
+              effectLog += ` ${targetName} had no Action Cards to steal.`;
+            }
+            break;
+          case 24:
+            if (targetChar) {
+              targetChar.isZombie = true;
+              effectLog += ` ${targetName} converted into an Undead Zombie!`;
+            }
+            break;
+          case 25:
+            if (actorChar) {
+              actorChar.hp = 0;
+              actorChar.isDefeated = true;
+              effectLog += ` INSTANT DEATH! ${actorName} was knocked out!`;
+            }
+            break;
+          case 26:
+            if (actorChar) {
+              actorChar.hp = Math.max(1, (actorChar.hp || 0) - 20);
+              (nextState.players || []).forEach(pId => {
+                if (pId !== actorId) {
+                  const pChar = nextState.characterStates?.[pId];
+                  if (pChar) pChar.hp = (pChar.hp || 0) + 20;
+                }
+              });
+              effectLog += ` ${actorName} sacrificed -20 HP; all opponents received +20 HP!`;
+            }
+            break;
+          default:
+            effectLog += ` Effect activated: "${card.desc}"`;
+            break;
+        }
+
+        nextState.logs = [effectLog, ...(nextState.logs || [])];
         pendingStateRef.current = nextState;
         gameStateRef.current = nextState;
         broadcastState(matchIdRef.current, nextState);
@@ -4388,6 +4626,29 @@ export default function KontrolaArena() {
     setSelectedTargetId(null);
   };
 
+  const handleDrawFateCard = (targetPlayerId = playerId) => {
+    const payload = {
+      actionType: 'DRAW_FATE_CARD',
+      actorId: targetPlayerId,
+      reason: 'manual'
+    };
+    if (isHostRef.current) enqueueHostAction(payload);
+    else takeTurn(matchIdRef.current || matchId, { type: 'PLAYER_ACTION', payload });
+  };
+
+  const handlePlayFateCard = ({ card, targetId, rollData }) => {
+    const payload = {
+      actionType: 'PLAY_FATE_CARD',
+      actorId: playerId,
+      card,
+      targetId,
+      rollData
+    };
+    if (isHostRef.current) enqueueHostAction(payload);
+    else takeTurn(matchIdRef.current || matchId, { type: 'PLAYER_ACTION', payload });
+    setIsFateCardModalOpen(false);
+  };
+
   // Discard a selected card in your hand and pick a new one from Action Card deck as your ONLY turn move
   const handleDiscardActionCardTurn = () => {
     if (isProcessingAction) return;
@@ -4695,12 +4956,22 @@ export default function KontrolaArena() {
   // Triggered when attacker rolls the authentic pip dice (or re-rolls on tie)
   const handleTriggerDiceRoll = async (newRolls = null, isReroll = false) => {
     if (newRolls) {
-      // Log doubles detection if present
+      // Log & resolve doubles detection - Award official Fate Card per TCG rules
       if (newRolls.attackerDouble) {
         console.log('[Fate Card] Attacker rolled doubles!', { rolls: newRolls.attackerRoll });
+        const atId = activeCombat?.actorId;
+        if (atId) {
+          if (isHostRef.current) enqueueHostAction({ actionType: 'DRAW_FATE_CARD', actorId: atId, reason: 'doubles' });
+          else takeTurn(matchIdRef.current, { type: 'PLAYER_ACTION', payload: { actionType: 'DRAW_FATE_CARD', actorId: atId, reason: 'doubles' } });
+        }
       }
       if (newRolls.defenderDouble) {
         console.log('[Fate Card] Defender rolled doubles!', { rolls: newRolls.defenderRoll });
+        const dfId = activeCombat?.targetId;
+        if (dfId) {
+          if (isHostRef.current) enqueueHostAction({ actionType: 'DRAW_FATE_CARD', actorId: dfId, reason: 'doubles' });
+          else takeTurn(matchIdRef.current, { type: 'PLAYER_ACTION', payload: { actionType: 'DRAW_FATE_CARD', actorId: dfId, reason: 'doubles' } });
+        }
       }
 
       setActiveCombat((prev) => prev ? { ...prev, precalculatedRolls: { ...(prev.precalculatedRolls || {}), ...newRolls } } : prev);
@@ -7744,6 +8015,42 @@ export default function KontrolaArena() {
                         🔋 {myCharacter.reserveUnlocked ? `${myCharacter.reserveHp || 0}/${myCharacter.maxReserveHp || myCharacter.baseReserveHP || 0}` : 'DORMANT'}
                       </span>
                     </div>
+                    {/* Fate Cards Quick Launcher */}
+                    <button
+                      onClick={() => {
+                        soundFX?.playMenuSelect?.();
+                        setIsFateCardModalOpen(true);
+                      }}
+                      style={{
+                        marginTop: '8px',
+                        background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.3) 0%, rgba(217, 70, 239, 0.25) 100%)',
+                        border: '1px solid #c084fc',
+                        borderRadius: '8px',
+                        padding: '6px 10px',
+                        color: '#e9d5ff',
+                        fontWeight: 'bold',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        width: '100%',
+                        boxShadow: '0 0 10px rgba(168, 85, 247, 0.25)'
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <Sparkles size={14} color="#FBC80D" /> FATE CARDS
+                      </span>
+                      <span style={{
+                        background: '#8b5cf6',
+                        color: '#fff',
+                        borderRadius: '10px',
+                        padding: '1px 7px',
+                        fontSize: '0.72rem'
+                      }}>
+                        {myFateCards.length}
+                      </span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -9047,12 +9354,17 @@ export default function KontrolaArena() {
               }}
             >
               <h1 style={{
-                color: 'var(--neon-cyan)', fontSize: '8rem', margin: 0,
-                textShadow: '0 0 50px var(--neon-cyan)', animation: 'pulse 1s infinite'
+                color: countdownNumber > 0 ? 'var(--neon-cyan)' : 'var(--neon-gold)',
+                fontSize: '8rem',
+                margin: 0,
+                textShadow: countdownNumber > 0 ? '0 0 50px var(--neon-cyan)' : '0 0 50px var(--neon-gold)',
+                animation: 'pulse 1s infinite'
               }}>
-                {countdownNumber > 0 ? countdownNumber : 'START!'}
+                {countdownNumber > 0 ? countdownNumber : "LET'S GO!"}
               </h1>
-              <p style={{ fontSize: '2rem', color: '#fff', marginTop: '20px' }}>The match is starting...</p>
+              <p style={{ fontSize: '2rem', color: '#fff', marginTop: '20px' }}>
+                {countdownNumber > 0 ? 'The match is starting...' : 'Battle Start!'}
+              </p>
             </div>
           )}
 
@@ -9269,29 +9581,6 @@ export default function KontrolaArena() {
                   })}
                 </div>
               </div>
-            </div>
-          )}
-
-          {/* MATCH COUNTDOWN MODAL */}
-          {gameState?.status === 'match_countdown' && (
-            <div
-              style={{
-                position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                background: 'var(--bg-card)', zIndex: 10000,
-                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fff'
-              }}
-            >
-              <h1 style={{
-                fontSize: '8rem',
-                color: 'var(--neon-gold)',
-                textShadow: '0 0 30px var(--neon-gold)',
-                animation: 'zoomIn 0.5s ease-out'
-              }}>
-                {countdownNumber > 0 ? countdownNumber : 'START!'}
-              </h1>
-              <p style={{ fontSize: '1.5rem', marginTop: '20px', color: 'var(--neon-cyan)' }}>
-                Prepare for battle...
-              </p>
             </div>
           )}
 
@@ -9715,6 +10004,23 @@ export default function KontrolaArena() {
           handleReleaseReserve(redeemResult?.reserveHp || 30);
           showNotice('QR Code verified! Energy Reserve Released (+30 Reserve HP)!', 'success');
         }}
+      />
+
+      {/* Fate Cards Hand & Activation Modal */}
+      <FateCardModal
+        isOpen={isFateCardModalOpen}
+        onClose={() => setIsFateCardModalOpen(false)}
+        fateCards={myFateCards}
+        allPlayers={(gameState?.players || []).map(pId => ({
+          id: pId,
+          name: gameState?.playerNames?.[pId] || gameState?.characterStates?.[pId]?.name || pId,
+          characterId: gameState?.characterStates?.[pId]?.id,
+          hp: gameState?.characterStates?.[pId]?.hp ?? 100
+        }))}
+        currentPlayerId={playerId}
+        isMyTurn={isMyTurn}
+        onPlayFateCard={handlePlayFateCard}
+        onDrawFateCard={() => handleDrawFateCard(playerId)}
       />
 
       {/* Character Cards QR Code Scanner */}
