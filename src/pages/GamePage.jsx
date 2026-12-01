@@ -14,6 +14,7 @@ import { ScaleWrapper } from '../components/ScaleWrapper';
 import { authService } from '../services/authService.js';
 import { characterLicenseService, FREE_USAGE_LIMIT } from '../services/characterLicenseService.js';
 import CharacterUnlockModal from '../components/CharacterUnlockModal.jsx';
+import { updateGameRoom } from '../services/roomService.js';
 
 export default function GamePage() {
   const navigate = useNavigate();
@@ -29,6 +30,7 @@ export default function GamePage() {
   const [currentUser, setCurrentUser] = useState(null);
   const [showReconnectModal, setShowReconnectModal] = useState(false); // Only show for multiplayer modes
   const [lockedCharacterForModal, setLockedCharacterForModal] = useState(null);
+  const [activeRoomCode, setActiveRoomCode] = useState(null);
   const hasLoggedWinnerRef = useRef(false);
 
   React.useEffect(() => {
@@ -132,7 +134,7 @@ export default function GamePage() {
     }
   };
 
-  const handleStartGame = ({ players, direction, turnTimerDuration = 60 }) => {
+  const handleStartGame = ({ players, direction, turnTimerDuration = 60, roomCode = null }) => {
     // Record match usage for each participating character (players can play characters unlimited times)
     players.forEach(p => {
       characterLicenseService.recordMatchUse(currentUser?.id, p.characterId);
@@ -142,6 +144,13 @@ export default function GamePage() {
     const initialState = createInitialGameState(players);
     initialState.direction = direction;
     initialState.turnDuration = turnTimerDuration;
+    initialState.status = 'active';
+    initialState.isLocked = true;
+    initialState.maxPlayers = Object.keys(CHARACTERS).length;
+    setActiveRoomCode(roomCode);
+    if (roomCode) {
+      updateGameRoom(roomCode, initialState).catch(() => {});
+    }
     setGameState(initialState);
     setHistoryStack([]);
     setActiveTab('arena');
@@ -337,6 +346,7 @@ export default function GamePage() {
           <BattleArena
             gameState={gameState}
             setGameState={setGameState}
+            initialRoomCode={activeRoomCode}
             historyStack={historyStack}
             setHistoryStack={setHistoryStack}
             tvMode={tvMode}

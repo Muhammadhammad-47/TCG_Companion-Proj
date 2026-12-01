@@ -28,7 +28,8 @@ import {
 } from '../services/cautionSessionService';
 import {
   fetchGameRoom,
-  subscribeToGameRoom
+  subscribeToGameRoom,
+  joinGameRoomAsCaution
 } from '../services/roomService';
 import { soundFX } from '../game/utils/audio';
 import { StoreModal } from '../components/StoreModal';
@@ -197,15 +198,29 @@ export default function CautionModePage() {
     setSyncStatus('Connecting to Score Calculator room...');
 
     try {
-      const roomRes = await fetchGameRoom(cleanCode);
-      if (roomRes && roomRes.gameState) {
+      const selectedCharObj = CHARACTERS[selectedCharacterId] || ownedCards[0] || CHARACTERS.chynaman;
+      const cautionPlayerPayload = {
+        id: currentUser?.id || `caution_${Date.now()}`,
+        name: userProfile?.username || userProfile?.display_name || selectedCharObj?.name || 'Remote Duelist',
+        characterId: selectedCharObj?.id || 'chynaman',
+        startingHP: selectedCharObj?.baseHP || 100
+      };
+
+      const joinRes = await joinGameRoomAsCaution(cleanCode, cautionPlayerPayload);
+      if (joinRes && joinRes.gameState) {
         setConnectedRoomCode(cleanCode);
-        setRoomGameState(roomRes.gameState);
-        setLinkedRoomPlayerId(resolveMatchedPlayerId(roomRes.gameState, selectedCharacterId));
+        setRoomGameState(joinRes.gameState);
+        setLinkedRoomPlayerId(cautionPlayerPayload.id);
         setActiveSession(null);
         setIsJoined(true);
         setSyncStatus(`Live Sync Active · Room #${cleanCode}`);
         soundFX?.playPowerUp?.();
+        setIsSyncing(false);
+        return;
+      }
+
+      if (joinRes?.error && (joinRes.error.includes('locked') || joinRes.error.includes('full'))) {
+        setSyncStatus(joinRes.error);
         setIsSyncing(false);
         return;
       }
@@ -224,7 +239,7 @@ export default function CautionModePage() {
         return;
       }
 
-      setSyncStatus(roomRes?.error || 'Room not found. Verify the Room Code with the Host / Captain.');
+      setSyncStatus(joinRes?.error || 'Room not found. Verify the Room Code with the Host / Captain.');
     } catch (err) {
       setSyncStatus(`Connection failed: ${err.message}`);
     } finally {

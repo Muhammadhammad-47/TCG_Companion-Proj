@@ -506,6 +506,7 @@ export default function KontrolaArena() {
   // Ad System State (Game End Placeholder Ad)
   const [showEndGameAd, setShowEndGameAd] = useState(false);
   const hasTriggeredEndGameAdRef = useRef(false);
+  const hasDeclinedReviveRef = useRef(false);
 
   useEffect(() => {
     if (winner) {
@@ -522,6 +523,27 @@ export default function KontrolaArena() {
       hasTriggeredEndGameAdRef.current = false;
     }
   }, [winner]);
+
+  // Safety fallback: ensure Revive prompt always opens if local player is at <= 0 HP and holds REVIVE
+  useEffect(() => {
+    const localChar = gameState?.characterStates?.[playerId];
+    if (localChar && localChar.hp > 0) {
+      hasDeclinedReviveRef.current = false;
+      return;
+    }
+    if (gameState?.status !== 'active' || winner || gameState?.winner || pendingRevivePrompt || isSpectator || hasDeclinedReviveRef.current) return;
+    if (!localChar || localChar.hp > 0) return;
+    const holdsRevive = (gameState?.hands?.[playerId] || []).some(
+      c => (c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE')
+    );
+    if (holdsRevive) {
+      setPendingRevivePrompt({
+        victimId: playerId,
+        victimName: localChar.name || playerName || 'Player',
+        maxHp: localChar.maxHp || 100
+      });
+    }
+  }, [gameState?.status, gameState?.characterStates, gameState?.hands, gameState?.winner, winner, pendingRevivePrompt, isSpectator, playerId, playerName]);
 
   // Automatically log match results to DB when a winner is declared (Host only)
   useEffect(() => {
@@ -3070,7 +3092,6 @@ export default function KontrolaArena() {
       if (payload.actionType === 'DEFENSE_SELECTED') {
         const activeDefense = currentState.activeDefenseState;
         if (!activeDefense) {
-          console.error('[DEFENSE_SELECTED] No activeDefenseState found! Defense action ignored.');
           return currentState;
         }
 
@@ -3977,8 +3998,27 @@ export default function KontrolaArena() {
               sleepingChar.hp = Math.max(0, sleepingChar.hp - pDmg);
               turnLogs.unshift(`☠️ ${sleepingChar.name} suffered -${pDmg} Poison ongoing damage while incapacitated (continues until treated with Antidote)! HP: ${sleepingChar.hp}`);
               if (sleepingChar.hp <= 0) {
-                sleepingChar.isDefeated = true;
-                turnLogs.unshift(`💀 ${sleepingChar.name} succumbed to Poison and was eliminated!`);
+                const sleepHand = updatedHands[nextTurnPlayerId] || state.hands?.[nextTurnPlayerId] || [];
+                const sleepHasRevive = sleepHand.some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+                if (sleepHasRevive) {
+                  turnLogs.unshift(`💀 ${sleepingChar.name} reached 0 HP from Poison while incapacitated, but holds a REVIVE card!`);
+                  matchWinner = null;
+                  if (nextTurnPlayerId === playerIdRef.current || nextTurnPlayerId === myCharacter?.id) {
+                    setWinner(null);
+                    setPendingRevivePrompt({
+                      victimId: nextTurnPlayerId,
+                      victimName: sleepingChar.name,
+                      maxHp: sleepingChar.maxHp || 100
+                    });
+                  }
+                } else {
+                  sleepingChar.isDefeated = true;
+                  turnLogs.unshift(`💀 ${sleepingChar.name} succumbed to Poison and was eliminated!`);
+                  const remainingLiving = (state.players || []).filter((pId) => !updatedStates[pId]?.isDefeated);
+                  if (remainingLiving.length === 1) {
+                    matchWinner = updatedStates[remainingLiving[0]] ? { ...updatedStates[remainingLiving[0]], playerId: remainingLiving[0] } : null;
+                  }
+                }
               }
             }
           }
@@ -3992,8 +4032,27 @@ export default function KontrolaArena() {
               sleepingChar.hp = Math.max(0, sleepingChar.hp - bDmg);
               turnLogs.unshift(`🔥 ${sleepingChar.name} suffered ${bDmg} Burn damage while incapacitated! HP: ${sleepingChar.hp}`);
               if (sleepingChar.hp <= 0) {
-                sleepingChar.isDefeated = true;
-                turnLogs.unshift(`💀 ${sleepingChar.name} was incinerated by Burn damage and eliminated!`);
+                const sleepHand = updatedHands[nextTurnPlayerId] || state.hands?.[nextTurnPlayerId] || [];
+                const sleepHasRevive = sleepHand.some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+                if (sleepHasRevive) {
+                  turnLogs.unshift(`💀 ${sleepingChar.name} reached 0 HP from Burn while incapacitated, but holds a REVIVE card!`);
+                  matchWinner = null;
+                  if (nextTurnPlayerId === playerIdRef.current || nextTurnPlayerId === myCharacter?.id) {
+                    setWinner(null);
+                    setPendingRevivePrompt({
+                      victimId: nextTurnPlayerId,
+                      victimName: sleepingChar.name,
+                      maxHp: sleepingChar.maxHp || 100
+                    });
+                  }
+                } else {
+                  sleepingChar.isDefeated = true;
+                  turnLogs.unshift(`💀 ${sleepingChar.name} was incinerated by Burn damage and eliminated!`);
+                  const remainingLiving = (state.players || []).filter((pId) => !updatedStates[pId]?.isDefeated);
+                  if (remainingLiving.length === 1) {
+                    matchWinner = updatedStates[remainingLiving[0]] ? { ...updatedStates[remainingLiving[0]], playerId: remainingLiving[0] } : null;
+                  }
+                }
               }
             }
           }
@@ -5378,6 +5437,7 @@ export default function KontrolaArena() {
 
   const handleDeclineRevive = () => {
     if (pendingRevivePrompt) {
+      hasDeclinedReviveRef.current = true;
       const payload = { actionType: 'DECLINE_REVIVE', victimId: pendingRevivePrompt.victimId };
       if (isHostRef.current) enqueueHostAction(payload);
       else takeTurn(matchIdRef.current, { type: 'PLAYER_ACTION', payload });

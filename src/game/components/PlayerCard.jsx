@@ -1,6 +1,6 @@
 import React from 'react';
 import { CHARACTERS, ZOMBIE_PROFILE, getAssetUrl } from '../data/characters';
-import { Shield, Skull, Zap, Gem, Plus, Minus, Flame, Sparkles } from 'lucide-react';
+import { Shield, Skull, Zap, Gem, Plus, Minus, Flame, Sparkles, Radio } from 'lucide-react';
 import { soundFX } from '../utils/audio';
 import CardVFXWrapper from '../kontrola/vfx/CardVFXWrapper';
 import ElementIcon from './ElementIcon';
@@ -91,7 +91,26 @@ export default function PlayerCard({
 
         <div className="player-meta-box">
           <div className="name-and-crystals">
-            <h3 className="player-display-name">{player.name}</h3>
+            <h3 className="player-display-name" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span>{player.name}</span>
+              {(player.isCautionMode || player.isRemote) && (
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  background: 'rgba(0, 240, 255, 0.14)',
+                  border: '1px solid #00f0ff',
+                  color: '#00f0ff',
+                  fontSize: '0.62rem',
+                  fontWeight: '900',
+                  padding: '1px 5px',
+                  borderRadius: '5px',
+                  letterSpacing: '0.4px'
+                }} title="Joined remotely via Caution Mode">
+                  <Radio size={10} /> CAUTION
+                </span>
+              )}
+            </h3>
             <div className="crystals-cluster" title={`${player.crystals}/3 Stability Crystals (Need 3 to win!)`}>
               {[...Array(3)].map((_, i) => (
                 <Gem

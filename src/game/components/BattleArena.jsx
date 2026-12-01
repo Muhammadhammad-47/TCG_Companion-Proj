@@ -61,7 +61,8 @@ export default function BattleArena({
   onRematch,
   onOpenNewMatch,
   onOpenRules,
-  onGoToMenu
+  onGoToMenu,
+  initialRoomCode = null
 }) {
   // Modals state
   const [showCardActionModal, setShowCardActionModal] = useState(false);
@@ -151,7 +152,7 @@ export default function BattleArena({
   const [activeTauntBubble, setActiveTauntBubble] = useState(null);
   const [systemError, setSystemError] = useState(null);
   const [isStoreOpen, setIsStoreOpen] = useState(false);
-  const [roomCode, setRoomCode] = useState(null); // Room code for persistence
+  const [roomCode, setRoomCode] = useState(initialRoomCode); // Room code for persistence
   const [roomPersistenceError, setRoomPersistenceError] = useState(null);
   const inviteTimeoutRef = useRef(null); // FIX #1: Track alliance invite timeout
   const [preselectedAllianceTargetId, setPreselectedAllianceTargetId] = useState(null); // FIX #4: Track target from SOUL ALLIANCE card
@@ -229,11 +230,16 @@ export default function BattleArena({
     }
   }, [gameState?.players, showReviveModal]);
 
-  // EFFECT: Create game room on first load
+  // EFFECT: Create game room on first load if not already created in GameSetup
   useEffect(() => {
-    if (!roomCode && gameState?.players && gameState.players.length > 0) {
+    if (!roomCode && !initialRoomCode && gameState?.players && gameState.players.length > 0) {
       const initRoom = async () => {
-        const result = await createGameRoom(gameState);
+        const result = await createGameRoom({
+          ...gameState,
+          status: 'active',
+          isLocked: true,
+          maxPlayers: Object.keys(CHARACTERS).length
+        });
         if (result.roomCode) {
           setRoomCode(result.roomCode);
           // Show room code to players (optional: can display in UI)
@@ -251,7 +257,11 @@ export default function BattleArena({
     if (!roomCode || !gameState) return;
 
     const debounceTimer = setTimeout(async () => {
-      const result = await updateGameRoom(roomCode, gameState);
+      const result = await updateGameRoom(roomCode, {
+        ...gameState,
+        status: 'active',
+        isLocked: true
+      });
       if (result.error) {
         console.warn('Failed to persist game state:', result.error);
       }

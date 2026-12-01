@@ -650,9 +650,9 @@ export default function KontrolaDiceRoller({
       isAttacker, hasAttackerRolled, handleRollAttacker,
       isDefender, hasDefenderRolled, handleRollDefender,
       phase, hasRolledMultiplier, handleRollMultiplierDie, handleFinishCombat,
-      isHost, isTie, handleReRoll
+      isHost, isTie, handleReRoll, isApplyingResult
     };
-  }, [isAttacker, hasAttackerRolled, handleRollAttacker, isDefender, hasDefenderRolled, handleRollDefender, phase, hasRolledMultiplier, handleRollMultiplierDie, handleFinishCombat, isHost, isTie, handleReRoll]);
+  }, [isAttacker, hasAttackerRolled, handleRollAttacker, isDefender, hasDefenderRolled, handleRollDefender, phase, hasRolledMultiplier, handleRollMultiplierDie, handleFinishCombat, isHost, isTie, handleReRoll, isApplyingResult]);
 
   useEffect(() => {
     setSecondsRemaining(15);
@@ -674,7 +674,7 @@ export default function KontrolaDiceRoller({
             }
           } else if (refs.phase === 'clash_summary') {
             const isAuthorizedFinisher = refs.isAttacker || (refs.isHost && !refs.isDefender);
-            if (isAuthorizedFinisher) {
+            if (isAuthorizedFinisher && !refs.isApplyingResult) {
               if (refs.isTie) refs.handleReRoll();
               else if (refs.hasRolledMultiplier === false) refs.handleRollMultiplierDie();
               else if (typeof refs.handleFinishCombat === 'function') refs.handleFinishCombat();

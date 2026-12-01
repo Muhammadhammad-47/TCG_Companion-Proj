@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Swords, Zap, Shield, Skull, Dices, Play } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Swords, Zap, Shield, Skull, Dices, Play, Radio } from 'lucide-react';
 import { soundFX } from '../utils/audio';
 import { APP_CONFIG } from '../../config';
 
@@ -14,6 +15,7 @@ const LOADING_STEPS = [
 ];
 
 export default function LoadingScreen({ onComplete }) {
+  const navigate = useNavigate();
   const [progress, setProgress] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
   const [readyToEnter, setReadyToEnter] = useState(false);
@@ -104,17 +106,45 @@ export default function LoadingScreen({ onComplete }) {
           </div>
 
           {/* Action Area */}
-          <div className="loader-action-container">
+          <div className="loader-action-container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
             {readyToEnter ? (
-              <button
-                className="btn-enter-game-cta"
-                onClick={handleStartGame}
-                autoFocus
-              >
-                <Play size={22} fill="currentColor" />
-                <span>ENTER ARENA</span>
-                <Play size={22} fill="currentColor" />
-              </button>
+              <>
+                <button
+                  className="btn-enter-game-cta"
+                  onClick={handleStartGame}
+                  autoFocus
+                >
+                  <Play size={22} fill="currentColor" />
+                  <span>ENTER ARENA</span>
+                  <Play size={22} fill="currentColor" />
+                </button>
+                <button
+                  onClick={() => {
+                    soundFX.playMenuSelect();
+                    navigate('/caution');
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '10px',
+                    padding: '12px 28px',
+                    borderRadius: '14px',
+                    background: 'rgba(10, 18, 40, 0.88)',
+                    border: '1.5px solid rgba(0, 240, 255, 0.55)',
+                    color: '#00f0ff',
+                    fontFamily: 'Bebas Neue, sans-serif',
+                    fontSize: '1.25rem',
+                    letterSpacing: '1.5px',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 18px rgba(0, 240, 255, 0.2)',
+                    transition: 'all 0.2s ease'
+                  }}
+                >
+                  <Radio size={18} />
+                  <span>CAUTION MODE · JOIN WITH ROOM CODE</span>
+                </button>
+              </>
             ) : (
               <div className="loader-pulsing-tag">
                 <span className="pulse-dot"></span>

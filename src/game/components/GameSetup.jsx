@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Swords, Plus, Minus, ArrowLeft, RotateCw, RotateCcw,
   Crown, X, ChevronDown, ChevronUp, Users, Info, GripVertical, Edit2,
-  Shield, Dices, Lock, Unlock, QrCode, Upload, Sparkles, Image
+  Shield, Dices, Lock, Unlock, QrCode, Upload, Sparkles, Image, Radio, Copy, Check
 } from 'lucide-react';
 import { APP_CONFIG } from '../../config';
 import { CHARACTERS, getAssetUrl } from '../data/characters';
@@ -10,11 +10,14 @@ import { soundFX } from '../utils/audio';
 import { authService } from '../../services/authService';
 import { characterLicenseService, FREE_USAGE_LIMIT } from '../../services/characterLicenseService';
 import CharacterUnlockModal from '../../components/CharacterUnlockModal';
+import { createGameRoom, updateGameRoom, fetchGameRoom, subscribeToGameRoom } from '../../services/roomService';
 
 
 export default function GameSetup({ onStartGame, onBack }) {
   const charKeys = ['chynaman', 'bee', 'katsumi', 'kiko'];
   const [currentUser, setCurrentUser] = useState(null);
+  const [setupRoomCode, setSetupRoomCode] = useState(null);
+  const [copiedRoomCode, setCopiedRoomCode] = useState(false);
 
   const [players, setPlayers] = useState(() =>
     charKeys.map((key, idx) => {
@@ -59,6 +62,76 @@ export default function GameSetup({ onStartGame, onBack }) {
       );
     });
   }, []);
+
+  // Create Score Calculator Setup Room Code on mount & listen for Caution Mode joins
+  useEffect(() => {
+    let mounted = true;
+    const initSetupRoom = async () => {
+      try {
+        const res = await createGameRoom({
+          status: 'setup',
+          isLocked: false,
+          maxPlayers: Object.keys(CHARACTERS).length,
+          players
+        });
+        if (mounted && res?.roomCode) {
+          setSetupRoomCode(res.roomCode);
+        }
+      } catch (e) {}
+    };
+    initSetupRoom();
+    return () => { mounted = false; };
+  }, []);
+
+  // Subscribe + 2s fallback poll for Caution Mode players joining during Setup
+  useEffect(() => {
+    if (!setupRoomCode) return;
+
+    const mergeCautionPlayers = (remoteState) => {
+      if (!remoteState || !Array.isArray(remoteState.players)) return;
+      const remoteCaution = remoteState.players.filter(p => p && (p.isCautionMode || p.isRemote));
+      if (remoteCaution.length === 0) return;
+
+      setPlayers(prev => {
+        let changed = false;
+        const next = [...prev];
+        remoteCaution.forEach(rc => {
+          if (!next.some(p => String(p.id) === String(rc.id))) {
+            next.push(rc);
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    };
+
+    const unsub = subscribeToGameRoom(setupRoomCode, mergeCautionPlayers);
+    const poll = setInterval(async () => {
+      try {
+        const res = await fetchGameRoom(setupRoomCode);
+        if (res?.gameState) mergeCautionPlayers(res.gameState);
+      } catch (e) {}
+    }, 2000);
+
+    return () => {
+      unsub?.();
+      clearInterval(poll);
+    };
+  }, [setupRoomCode]);
+
+  // Keep setup room state in sync when host edits players
+  useEffect(() => {
+    if (!setupRoomCode) return;
+    const timer = setTimeout(() => {
+      updateGameRoom(setupRoomCode, {
+        status: 'setup',
+        isLocked: false,
+        maxPlayers: Object.keys(CHARACTERS).length,
+        players
+      }).catch(() => {});
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [setupRoomCode, players]);
 
   // Handle uploading user's own Avatar character
   const handleUploadCustomAvatar = (e, playerIdx = 0) => {
@@ -284,7 +357,8 @@ export default function GameSetup({ onStartGame, onBack }) {
     onStartGame({
       players: ordered,
       direction: turnDirection,
-      turnTimerDuration: 60
+      turnTimerDuration: 60,
+      roomCode: setupRoomCode
     });
   };
 
@@ -315,6 +389,62 @@ export default function GameSetup({ onStartGame, onBack }) {
             <span className="sparkle-cyan">?</span>
             <span>CONFIGURE YOUR DUEL. SET PLAYERS, TURN ORDER, AND STARTING SCORE.</span>
           </p>
+          {setupRoomCode && (
+            <div style={{
+              marginTop: '8px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '12px',
+              background: 'rgba(0, 240, 255, 0.1)',
+              border: '1.5px solid rgba(0, 240, 255, 0.45)',
+              borderRadius: '10px',
+              padding: '6px 14px',
+              flexWrap: 'wrap',
+              justifyContent: 'center'
+            }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#00f0ff', fontWeight: '800', fontSize: '0.82rem' }}>
+                <Radio size={15} /> ROOM CODE:
+              </span>
+              <strong style={{ color: '#FBC80D', fontSize: '1.15rem', letterSpacing: '3px', fontFamily: 'Orbitron, sans-serif' }}>
+                {setupRoomCode}
+              </strong>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    navigator.clipboard?.writeText(setupRoomCode);
+                    setCopiedRoomCode(true);
+                    setTimeout(() => setCopiedRoomCode(false), 1800);
+                  } catch (e) {}
+                }}
+                style={{
+                  background: 'rgba(251, 200, 13, 0.15)',
+                  border: '1px solid rgba(251, 200, 13, 0.5)',
+                  color: '#FBC80D',
+                  borderRadius: '6px',
+                  padding: '3px 8px',
+                  fontSize: '0.72rem',
+                  fontWeight: '800',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}
+              >
+                {copiedRoomCode ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedRoomCode ? 'COPIED' : 'COPY'}</span>
+              </button>
+              <span style={{
+                fontSize: '0.72rem',
+                fontWeight: '800',
+                color: players.length >= availableChars.length ? '#ED1E24' : '#39ff14'
+              }}>
+                {players.length >= availableChars.length
+                  ? `FULL (${players.length}/${availableChars.length})`
+                  : `OPEN FOR CAUTION MODE (${players.length}/${availableChars.length})`}
+              </span>
+            </div>
+          )}
         </header>
 
         {/* 2-Column Main Setup Content */}
@@ -559,6 +689,24 @@ export default function GameSetup({ onStartGame, onBack }) {
                           }}
                           title="Click to edit name (in-game only)"
                         />
+                        {(p.isCautionMode || p.isRemote) && (
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            background: 'rgba(0, 240, 255, 0.14)',
+                            border: '1px solid #00f0ff',
+                            color: '#00f0ff',
+                            fontSize: '0.66rem',
+                            fontWeight: '900',
+                            padding: '2px 7px',
+                            borderRadius: '6px',
+                            whiteSpace: 'nowrap',
+                            flexShrink: 0
+                          }} title="Joined remotely via Caution Mode">
+                            <Radio size={11} /> REMOTE · CAUTION
+                          </span>
+                        )}
                       </div>
 
                       {/* Drag Handle Icon */}

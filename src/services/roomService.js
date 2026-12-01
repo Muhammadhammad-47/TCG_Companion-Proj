@@ -170,6 +170,75 @@ export function subscribeToGameRoom(roomCode, onUpdate) {
 }
 
 /**
+ * Join a Score Calculator room in Setup phase as a Caution Mode (remote) player.
+ * Blocks joining if the room is locked (match already started) or maxPlayers is reached.
+ * @param {string} roomCode
+ * @param {Object} cautionPlayer - { id, name, characterId, startingHP }
+ */
+export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
+  const cleanCode = (roomCode || '').toUpperCase().trim();
+  if (!cleanCode) return { error: 'Missing room code' };
+  if (!supabase) return { error: 'Supabase not configured' };
+
+  try {
+    const res = await fetchGameRoom(cleanCode);
+    if (res.error || !res.gameState) {
+      return { error: res.error || 'Room not found' };
+    }
+
+    const gState = res.gameState;
+    if (gState.isLocked || gState.status === 'active') {
+      return { error: 'Room is locked — the match has already started.' };
+    }
+
+    const existingPlayers = Array.isArray(gState.players) ? gState.players : [];
+    const maxPlayers = gState.maxPlayers || 7;
+    const alreadyInRoom = existingPlayers.some(
+      p => p && typeof p === 'object' && String(p.id) === String(cautionPlayer.id)
+    );
+
+    if (!alreadyInRoom && existingPlayers.length >= maxPlayers) {
+      return { error: `Room is full — maximum ${maxPlayers} players reached.` };
+    }
+
+    const playerEntry = {
+      id: cautionPlayer.id,
+      name: cautionPlayer.name || 'Remote Player',
+      characterId: cautionPlayer.characterId || 'chynaman',
+      startingHP: cautionPlayer.startingHP || 100,
+      hp: cautionPlayer.startingHP || 100,
+      startingET: 5,
+      energyTokens: 5,
+      startingCrystals: 1,
+      crystals: 1,
+      shield: 0,
+      level: 1,
+      isCautionMode: true,
+      isRemote: true,
+      isDigital: true
+    };
+
+    const updatedPlayers = alreadyInRoom
+      ? existingPlayers.map(p => (String(p.id) === String(cautionPlayer.id) ? { ...p, ...playerEntry } : p))
+      : [...existingPlayers, playerEntry];
+
+    const updatedState = {
+      ...gState,
+      players: updatedPlayers
+    };
+
+    const upd = await updateGameRoom(cleanCode, updatedState);
+    if (upd.error) {
+      return { error: upd.error };
+    }
+
+    return { gameState: updatedState, player: playerEntry };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
+/**
  * Delete a game room when game ends
  * @param {string} roomCode - Room code
  * @returns {Object} { success } or { error }
