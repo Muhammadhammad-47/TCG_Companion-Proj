@@ -683,68 +683,163 @@ export default function CautionModePage() {
                 </div>
               </div>
 
-              {/* Combined Live Scoreboard */}
-              <div className="caution-panel">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#FBC80D', fontWeight: '900', fontSize: '0.95rem' }}>
-                    <Trophy size={17} />
-                    <span>LIVE SCOREBOARD (DIGITAL + PHYSICAL)</span>
-                  </div>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                    {roomPlayers.length || sessionScores.length} players
-                  </span>
-                </div>
+              {/* Combined Live Scoreboard (Turn Order + Active Turn) */}
+              {(() => {
+                const activeTurnIdx = typeof roomGameState?.activePlayerIndex === 'number'
+                  ? roomGameState.activePlayerIndex
+                  : -1;
+                const activeTurnId = roomGameState?.turn
+                  || (activeTurnIdx >= 0 && roomPlayers[activeTurnIdx] ? roomPlayers[activeTurnIdx].id : null);
+                const activeTurnPlayer = roomPlayers.find(p => String(p.id) === String(activeTurnId)) || null;
+                const turnNum = roomGameState?.turnNumber;
+                const roundNum = roomGameState?.roundNumber;
+                const dirLabel = roomGameState?.direction === 'counter-clockwise' || roomGameState?.turnDirection === 'counter'
+                  ? '↺ Counter-Clockwise'
+                  : '↻ Clockwise';
 
-                {roomPlayers.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
-                    {[...roomPlayers].sort((a, b) => (b.hp || 0) - (a.hp || 0)).map((p, idx) => {
-                      const isMe = String(p.id) === String(linkedRoomPlayerId);
-                      return (
-                        <div
-                          key={p.id || idx}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 12px',
-                            borderRadius: '10px',
-                            background: isMe ? 'rgba(251, 200, 13, 0.14)' : 'rgba(255, 255, 255, 0.04)',
-                            border: isMe ? '1px solid #FBC80D' : '1px solid rgba(255, 255, 255, 0.08)'
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <span style={{ fontWeight: '900', color: '#FBC80D', minWidth: '22px' }}>#{idx + 1}</span>
-                            <div>
-                              <div style={{ fontWeight: '800', fontSize: '0.92rem' }}>
-                                {p.name} {isMe ? <span style={{ color: '#FBC80D', fontSize: '0.78rem' }}>(YOU · DIGITAL)</span> : ''}
+                return (
+                  <div className="caution-panel">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#FBC80D', fontWeight: '900', fontSize: '0.95rem' }}>
+                        <Trophy size={17} />
+                        <span>LIVE SCOREBOARD &amp; TURN ORDER</span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        {(roundNum || turnNum) && (
+                          <span className="badge-digital" style={{ background: 'rgba(0, 240, 255, 0.1)', borderColor: 'rgba(0, 240, 255, 0.4)', color: '#00f0ff', fontSize: '0.72rem' }}>
+                            {roundNum ? `Round ${roundNum}` : ''}{roundNum && turnNum ? ' · ' : ''}{turnNum ? `Turn ${turnNum}` : ''}
+                          </span>
+                        )}
+                        <span style={{ fontSize: '0.74rem', color: '#94a3b8', fontWeight: '700' }}>
+                          {dirLabel} · {roomPlayers.length || sessionScores.length} players
+                        </span>
+                      </div>
+                    </div>
+
+                    {activeTurnPlayer && (
+                      <div style={{
+                        marginBottom: '10px',
+                        padding: '8px 12px',
+                        borderRadius: '10px',
+                        background: String(activeTurnPlayer.id) === String(linkedRoomPlayerId)
+                          ? 'rgba(57, 255, 20, 0.15)'
+                          : 'rgba(0, 240, 255, 0.12)',
+                        border: String(activeTurnPlayer.id) === String(linkedRoomPlayerId)
+                          ? '1.5px solid #39ff14'
+                          : '1.5px solid rgba(0, 240, 255, 0.45)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px'
+                      }}>
+                        <span style={{
+                          fontWeight: '900',
+                          fontSize: '0.86rem',
+                          color: String(activeTurnPlayer.id) === String(linkedRoomPlayerId) ? '#39ff14' : '#00f0ff'
+                        }}>
+                          ▶ CURRENT TURN: {activeTurnPlayer.name}
+                          {String(activeTurnPlayer.id) === String(linkedRoomPlayerId) ? ' (YOUR TURN!)' : ''}
+                        </span>
+                        <span style={{ fontSize: '0.74rem', color: '#cbd5e1', fontWeight: '700' }}>
+                          {activeTurnPlayer.hp ?? 0} HP
+                        </span>
+                      </div>
+                    )}
+
+                    {roomPlayers.length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                        {roomPlayers.map((p, idx) => {
+                          const isMe = String(p.id) === String(linkedRoomPlayerId);
+                          const isTurn = activeTurnId != null && String(p.id) === String(activeTurnId);
+                          return (
+                            <div
+                              key={p.id || idx}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '8px 12px',
+                                borderRadius: '10px',
+                                background: isTurn
+                                  ? 'rgba(57, 255, 20, 0.14)'
+                                  : isMe
+                                    ? 'rgba(251, 200, 13, 0.14)'
+                                    : 'rgba(255, 255, 255, 0.04)',
+                                border: isTurn
+                                  ? '1.5px solid #39ff14'
+                                  : isMe
+                                    ? '1px solid #FBC80D'
+                                    : '1px solid rgba(255, 255, 255, 0.08)',
+                                opacity: p.isDefeated ? 0.5 : 1
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <span style={{ fontWeight: '900', color: isTurn ? '#39ff14' : '#FBC80D', minWidth: '24px' }}>
+                                  {isTurn ? '▶' : `#${idx + 1}`}
+                                </span>
+                                <div>
+                                  <div style={{ fontWeight: '800', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span>{p.name}</span>
+                                    {isTurn && (
+                                      <span style={{
+                                        background: '#39ff14',
+                                        color: '#000',
+                                        fontSize: '0.64rem',
+                                        fontWeight: '900',
+                                        padding: '1px 6px',
+                                        borderRadius: '5px'
+                                      }}>
+                                        ACTIVE TURN
+                                      </span>
+                                    )}
+                                    {isMe && <span style={{ color: '#FBC80D', fontSize: '0.76rem' }}>(YOU)</span>}
+                                    {(p.isCautionMode || p.isRemote) && (
+                                      <span style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '3px',
+                                        background: 'rgba(0, 240, 255, 0.14)',
+                                        border: '1px solid #00f0ff',
+                                        color: '#00f0ff',
+                                        fontSize: '0.62rem',
+                                        fontWeight: '900',
+                                        padding: '1px 5px',
+                                        borderRadius: '5px'
+                                      }}>
+                                        <Radio size={10} /> CAUTION
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                                    Turn #{idx + 1} · Lvl {p.level || 1} · ⚡ {p.energyTokens || 0} ET · 🛡️ {p.shield || 0}
+                                    {p.isDefeated ? ' · 💀 DEFEATED' : ''}
+                                  </div>
+                                </div>
                               </div>
-                              <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
-                                Lvl {p.level || 1} · ⚡ {p.energyTokens || 0} ET · 🛡️ {p.shield || 0}
+                              <div style={{ fontWeight: '900', fontSize: '1.1rem', color: (p.hp || 0) <= 25 ? '#ED1E24' : '#39ff14' }}>
+                                {p.hp ?? 0} HP
                               </div>
                             </div>
-                          </div>
-                          <div style={{ fontWeight: '900', fontSize: '1.1rem', color: (p.hp || 0) <= 25 ? '#ED1E24' : '#39ff14' }}>
-                            {p.hp ?? 0} HP
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : sessionScores.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {sessionScores.map((s, idx) => (
-                      <div key={s.player_id || idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)' }}>
-                        <span>#{idx + 1} {s.player_name}</span>
-                        <strong style={{ color: '#39ff14' }}>{s.score} HP</strong>
+                          );
+                        })}
                       </div>
-                    ))}
+                    ) : sessionScores.length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {sessionScores.map((s, idx) => (
+                          <div key={s.player_id || idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)' }}>
+                            <span>#{idx + 1} {s.player_name}</span>
+                            <strong style={{ color: '#39ff14' }}>{s.score} HP</strong>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '0.85rem', color: '#94a3b8', padding: '10px 0' }}>
+                        Waiting for Host / Captain to update player scores...
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div style={{ fontSize: '0.85rem', color: '#94a3b8', padding: '10px 0' }}>
-                    Waiting for Host / Captain to update player scores...
-                  </div>
-                )}
-              </div>
+                );
+              })()}
             </div>
 
             {/* RIGHT COLUMN: SYNCED CARD HISTORY */}
