@@ -247,7 +247,7 @@ export default function CautionModePage() {
           setRoomGameState(res.gameState);
         }
       } catch (e) {}
-    }, 4000);
+    }, 2000);
 
     return () => {
       unsub?.();

@@ -1,658 +1,332 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { musicService } from '../../services/musicService';
-import { Music, Play, Pause, SkipBack, SkipForward, Volume2, List, Shuffle, Repeat, ChevronUp, ChevronDown, X } from 'lucide-react';
+import { Music, Play, Pause, SkipForward, Volume2, VolumeX, ChevronDown } from 'lucide-react';
 
 export default function MusicPlayer() {
-  // Playlist and current song state
-  const [playlist, setPlaylist] = useState([]);
-  const [currentSongIndex, setCurrentSongIndex] = useState(0);
+  const [musicTracks, setMusicTracks] = useState([]);
+  const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.7);
-  const [shuffle, setShuffle] = useState(false);
-  const [repeatMode, setRepeatMode] = useState('off'); // 'off', 'one', 'all'
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-
+  const [isMusicPlayerOpen, setIsMusicPlayerOpen] = useState(false);
+  const [volume, setVolume] = useState(() => {
+    try {
+      const saved = localStorage.getItem('musicVolume');
+      return saved ? parseFloat(saved) : 0.5;
+    } catch {
+      return 0.5;
+    }
+  });
+  const [isMuted, setIsMuted] = useState(false);
   const audioRef = useRef(null);
 
-  // Load preferences from localStorage
-  useEffect(() => {
-    const savedVolume = localStorage.getItem('musicVolume');
-    const savedShuffle = localStorage.getItem('musicShuffle');
-    const savedRepeat = localStorage.getItem('musicRepeat');
-
-    if (savedVolume) setVolume(parseFloat(savedVolume));
-    if (savedShuffle) setShuffle(JSON.parse(savedShuffle));
-    if (savedRepeat) setRepeatMode(savedRepeat);
-  }, []);
-
-  // Save preferences to localStorage
-  useEffect(() => {
-    localStorage.setItem('musicVolume', volume.toString());
-    localStorage.setItem('musicShuffle', JSON.stringify(shuffle));
-    localStorage.setItem('musicRepeat', repeatMode);
-  }, [volume, shuffle, repeatMode]);
-
-  // Fetch approved music on mount
-  useEffect(() => {
-    const fetchMusic = async () => {
-      setIsLoading(true);
-      try {
-        const songs = await musicService.getApprovedMusic();
-        if (songs && songs.length > 0) {
-          setPlaylist(songs);
-          setError(null);
-        } else {
-          setError('No approved songs available');
-          setPlaylist([]);
-        }
-      } catch (err) {
-        console.error('Failed to fetch music:', err);
-        setError('Failed to load music playlist');
-        setPlaylist([]);
-      } finally {
-        setIsLoading(false);
-      }
+  const clampMusicPos = (x, y, isOpen) => {
+    const width = isOpen ? 340 : 130;
+    const height = isOpen ? 380 : 54;
+    const maxX = Math.max(10, (typeof window !== 'undefined' ? window.innerWidth : 1200) - width - 15);
+    const maxY = Math.max(10, (typeof window !== 'undefined' ? window.innerHeight : 800) - height - 15);
+    return {
+      x: Math.min(Math.max(15, x), maxX),
+      y: Math.min(Math.max(15, y), maxY)
     };
+  };
 
-    fetchMusic();
+  // Default top-left below header so it never overlaps the bottom END TURN button
+  const [musicPlayerPos, setMusicPlayerPos] = useState(() => ({ x: 24, y: 76 }));
+  const [isDraggingMusic, setIsDraggingMusic] = useState(false);
+  const musicDragRef = useRef({ startX: 0, startY: 0, origX: 0, origY: 0, hasMoved: false });
+
+  useEffect(() => {
+    let mounted = true;
+    musicService.getApprovedMusic().then(tracks => {
+      if (mounted && tracks && tracks.length > 0) {
+        setMusicTracks(tracks);
+      }
+    }).catch(err => console.warn('Failed to load music tracks:', err));
+    return () => { mounted = false; };
   }, []);
 
-  // Update audio element volume
   useEffect(() => {
+    try {
+      localStorage.setItem('musicVolume', String(volume));
+    } catch {}
     if (audioRef.current) {
-      audioRef.current.volume = volume;
+      audioRef.current.volume = isMuted ? 0 : volume;
     }
-  }, [volume]);
+  }, [volume, isMuted]);
 
-  // Handle audio element events
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const handleTimeUpdate = () => {
-      setCurrentTime(audio.currentTime);
-    };
-
-    const handleLoadedMetadata = () => {
-      setDuration(audio.duration);
-    };
-
-    const handleEnded = () => {
-      handleSongEnd();
-    };
-
-    const handleError = () => {
-      console.error('Audio playback error:', audio.error);
-      setError('Failed to play audio');
-      setIsPlaying(false);
-    };
-
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('ended', handleEnded);
-    audio.addEventListener('error', handleError);
-
-    return () => {
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('ended', handleEnded);
-      audio.removeEventListener('error', handleError);
-    };
-  }, [repeatMode, playlist.length]);
-
-  // Play or pause the current song
-  const handlePlayPause = () => {
-    if (!audioRef.current || playlist.length === 0) return;
-
+    if (!audioRef.current || musicTracks.length === 0) return;
     if (isPlaying) {
+      audioRef.current.play().catch(() => {});
+    } else {
       audioRef.current.pause();
-      setIsPlaying(false);
-    } else {
-      audioRef.current.play().catch(err => {
-        console.error('Failed to play:', err);
-        setError('Failed to play audio');
-      });
-      setIsPlaying(true);
     }
-  };
+  }, [isPlaying, currentTrackIndex, musicTracks.length]);
 
-  // Handle song end - auto-play next
-  const handleSongEnd = () => {
-    if (repeatMode === 'one') {
-      // Replay the same song
-      if (audioRef.current) {
-        audioRef.current.currentTime = 0;
-        audioRef.current.play().catch(err => console.error('Failed to replay:', err));
-      }
-    } else {
-      // Play next song
-      playNextSong();
-    }
-  };
-
-  // Play next song
-  const playNextSong = () => {
-    if (playlist.length === 0) return;
-
-    let nextIndex;
-    if (shuffle) {
-      nextIndex = Math.floor(Math.random() * playlist.length);
-    } else {
-      nextIndex = (currentSongIndex + 1) % playlist.length;
-    }
-
-    setCurrentSongIndex(nextIndex);
-    setCurrentTime(0);
-    setIsPlaying(true);
-  };
-
-  // Play previous song
-  const playPreviousSong = () => {
-    if (playlist.length === 0) return;
-
-    let prevIndex;
-    if (shuffle) {
-      prevIndex = Math.floor(Math.random() * playlist.length);
-    } else {
-      prevIndex = (currentSongIndex - 1 + playlist.length) % playlist.length;
-    }
-
-    setCurrentSongIndex(prevIndex);
-    setCurrentTime(0);
-    setIsPlaying(true);
-  };
-
-  // Play a specific song from playlist
-  const playSong = (index) => {
-    setCurrentSongIndex(index);
-    setCurrentTime(0);
-    setIsPlaying(true);
-    setIsExpanded(false);
-  };
-
-  // Toggle repeat mode
-  const toggleRepeatMode = () => {
-    const modes = ['off', 'one', 'all'];
-    const currentIndex = modes.indexOf(repeatMode);
-    setRepeatMode(modes[(currentIndex + 1) % modes.length]);
-  };
-
-  // Update audio src when song changes
   useEffect(() => {
-    if (audioRef.current && playlist.length > 0) {
-      const currentSong = playlist[currentSongIndex];
-      if (currentSong && currentSong.music_url) {
-        audioRef.current.src = currentSong.music_url;
-        audioRef.current.load();
+    const handleResize = () => {
+      setMusicPlayerPos(curr => clampMusicPos(curr.x, curr.y, isMusicPlayerOpen));
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [isMusicPlayerOpen]);
 
-        if (isPlaying) {
-          audioRef.current.play().catch(err => {
-            console.error('Failed to play new song:', err);
-            setError('Failed to play audio');
-            setIsPlaying(false);
-          });
-        }
-      }
-    }
-  }, [currentSongIndex, playlist]);
-
-  // Format time (MM:SS)
-  const formatTime = (time) => {
-    if (!time || isNaN(time)) return '0:00';
-    const minutes = Math.floor(time / 60);
-    const seconds = Math.floor(time % 60);
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+  const handleToggleMusicOpen = () => {
+    setIsMusicPlayerOpen(prev => {
+      const next = !prev;
+      setMusicPlayerPos(curr => clampMusicPos(curr.x, curr.y, next));
+      return next;
+    });
   };
 
-  // Get filtered playlist based on search
-  const filteredPlaylist = searchQuery
-    ? playlist.filter(
-        song =>
-          song.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          song.username.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    : playlist;
+  const handleDragPointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest('.no-drag')) return;
 
-  const currentSong = playlist[currentSongIndex];
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = musicPlayerPos.x;
+    const origY = musicPlayerPos.y;
+    musicDragRef.current = { startX, startY, origX, origY, hasMoved: false };
+
+    const onPointerMove = (moveEvt) => {
+      const dx = moveEvt.clientX - startX;
+      const dy = moveEvt.clientY - startY;
+      if (Math.hypot(dx, dy) > 4) {
+        musicDragRef.current.hasMoved = true;
+        setIsDraggingMusic(true);
+        setMusicPlayerPos(clampMusicPos(origX + dx, origY + dy, isMusicPlayerOpen));
+      }
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      setTimeout(() => {
+        setIsDraggingMusic(false);
+      }, 50);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  };
+
+  if (musicTracks.length === 0) return null;
 
   return (
-    <>
-      <audio ref={audioRef} crossOrigin="anonymous" />
-
-      {/* Compact Player - Bottom Right */}
-      <div
-        style={{
-          position: 'fixed',
-          bottom: isExpanded ? 0 : '20px',
-          right: isExpanded ? 0 : '20px',
-          width: isExpanded ? '100%' : '360px',
-          height: isExpanded ? '100%' : 'auto',
-          backgroundColor: '#0f0f1e',
-          border: isExpanded ? 'none' : '2px solid #FBC80D',
-          borderRadius: isExpanded ? 0 : '12px',
-          boxShadow: isExpanded ? 'none' : '0 8px 32px rgba(0, 0, 0, 0.5)',
-          zIndex: 99,
-          display: 'flex',
-          flexDirection: 'column',
-          transition: 'all 0.3s ease',
-          overflow: 'hidden'
-        }}
-      >
-        {/* Expanded Playlist View */}
-        {isExpanded && (
+    <div
+      onPointerDown={!isMusicPlayerOpen ? handleDragPointerDown : undefined}
+      onClick={!isMusicPlayerOpen ? () => {
+        if (!musicDragRef.current.hasMoved) {
+          handleToggleMusicOpen();
+        }
+      } : undefined}
+      style={{
+        position: 'fixed',
+        left: `${musicPlayerPos.x}px`,
+        top: `${musicPlayerPos.y}px`,
+        background: 'var(--bg-card)',
+        border: '2px solid rgba(251, 200, 13, 0.6)',
+        borderRadius: '16px',
+        padding: isMusicPlayerOpen ? '16px' : '10px 16px',
+        minWidth: isMusicPlayerOpen ? '320px' : 'auto',
+        maxWidth: '350px',
+        boxShadow: '0 8px 32px rgba(0,0,0,0.85)',
+        zIndex: 99999,
+        backdropFilter: 'blur(12px)',
+        transition: isDraggingMusic ? 'none' : 'box-shadow 0.2s ease',
+        fontFamily: 'Bebas Neue, sans-serif',
+        cursor: !isMusicPlayerOpen ? (isDraggingMusic ? 'grabbing' : 'grab') : 'default',
+        userSelect: 'none',
+        touchAction: 'none'
+      }}
+      title={!isMusicPlayerOpen ? 'Click to open playlist • Drag to move' : undefined}
+    >
+      {!isMusicPlayerOpen ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#FBC80D' }}>
+          <Music size={22} />
+          <span style={{ fontWeight: 'bold', fontSize: '1.05rem', letterSpacing: '0.5px' }}>
+            PLAYLIST
+          </span>
+          {isPlaying && (
+            <span style={{
+              display: 'inline-block',
+              width: '7px',
+              height: '7px',
+              borderRadius: '50%',
+              backgroundColor: '#39ff14',
+              boxShadow: '0 0 6px #39ff14'
+            }} />
+          )}
+        </div>
+      ) : (
+        <>
           <div
+            onPointerDown={handleDragPointerDown}
             style={{
               display: 'flex',
-              flexDirection: 'column',
-              height: '100%',
-              width: '100%'
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '12px',
+              cursor: isDraggingMusic ? 'grabbing' : 'grab',
+              paddingBottom: '6px',
+              borderBottom: '1px solid rgba(255,255,255,0.1)'
             }}
+            title="Drag header to move"
           >
-            {/* Header */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '16px',
-                borderBottom: '1px solid #FBC80D',
-                backgroundColor: '#0f0f1e'
-              }}
-            >
-              <h2 style={{ margin: 0, color: '#FBC80D', fontSize: '18px' }}>
-                <Music size={20} style={{ marginRight: '8px', display: 'inline' }} />
-                Playlist
-              </h2>
-              <button
-                onClick={() => setIsExpanded(false)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#FBC80D',
-                  cursor: 'pointer',
-                  padding: '4px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  fontSize: '20px'
-                }}
-              >
-                <ChevronDown size={24} />
-              </button>
-            </div>
-
-            {/* Search Bar */}
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid #2a2a3a' }}>
-              <input
-                type="text"
-                placeholder="Search by title or artist..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  backgroundColor: '#1a1a2a',
-                  border: '1px solid #FBC80D',
-                  borderRadius: '6px',
-                  color: '#fff',
-                  fontSize: '14px',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-
-            {/* Playlist Songs */}
-            <div
-              style={{
-                flex: 1,
-                overflowY: 'auto',
-                padding: '8px 0'
-              }}
-            >
-              {isLoading ? (
-                <div style={{ padding: '16px', textAlign: 'center', color: '#FBC80D' }}>
-                  Loading playlist...
-                </div>
-              ) : error && playlist.length === 0 ? (
-                <div style={{ padding: '16px', textAlign: 'center', color: '#ff6b6b' }}>
-                  {error}
-                </div>
-              ) : filteredPlaylist.length === 0 ? (
-                <div style={{ padding: '16px', textAlign: 'center', color: '#9ca3af' }}>
-                  No songs found
-                </div>
-              ) : (
-                filteredPlaylist.map((song, index) => {
-                  const actualIndex = playlist.findIndex(s => s.id === song.id);
-                  const isCurrentSong = actualIndex === currentSongIndex;
-                  return (
-                    <div
-                      key={song.id}
-                      onClick={() => playSong(actualIndex)}
-                      style={{
-                        padding: '12px 16px',
-                        borderBottom: '1px solid #2a2a3a',
-                        cursor: 'pointer',
-                        backgroundColor: isCurrentSong ? 'rgba(251, 200, 13, 0.1)' : 'transparent',
-                        borderLeft: isCurrentSong ? '3px solid #FBC80D' : 'none',
-                        paddingLeft: isCurrentSong ? '13px' : '16px',
-                        transition: 'background-color 0.2s',
-                        ':hover': {
-                          backgroundColor: 'rgba(251, 200, 13, 0.05)'
-                        }
-                      }}
-                      onMouseEnter={e => (e.target.style.backgroundColor = 'rgba(251, 200, 13, 0.05)')}
-                      onMouseLeave={e =>
-                        (e.target.style.backgroundColor = isCurrentSong
-                          ? 'rgba(251, 200, 13, 0.1)'
-                          : 'transparent')
-                      }
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        {isCurrentSong && (isPlaying ? <Pause size={16} color="#FBC80D" /> : <Play size={16} color="#FBC80D" />)}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div
-                            style={{
-                              color: isCurrentSong ? '#FBC80D' : '#f3f4f6',
-                              fontSize: '14px',
-                              fontWeight: isCurrentSong ? '600' : '500',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis'
-                            }}
-                          >
-                            {song.title}
-                          </div>
-                          <div
-                            style={{
-                              color: '#9ca3af',
-                              fontSize: '12px',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis'
-                            }}
-                          >
-                            {song.username}
-                          </div>
-                        </div>
-                        <div style={{ color: '#9ca3af', fontSize: '12px', minWidth: '30px', textAlign: 'right' }}>
-                          {/* Duration can be added if available in data */}
-                          ♫
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Compact Player View */}
-        {!isExpanded && (
-          <>
-            {/* Current Song Display */}
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid #FBC80D' }}>
-              {error && playlist.length === 0 ? (
-                <div style={{ color: '#ff6b6b', fontSize: '12px', textAlign: 'center' }}>
-                  {error}
-                </div>
-              ) : currentSong ? (
-                <>
-                  <div
-                    style={{
-                      color: '#FBC80D',
-                      fontSize: '13px',
-                      fontWeight: '600',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis'
-                    }}
-                  >
-                    {currentSong.title}
-                  </div>
-                  <div
-                    style={{
-                      color: '#9ca3af',
-                      fontSize: '11px',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis'
-                    }}
-                  >
-                    {currentSong.username}
-                  </div>
-                </>
-              ) : (
-                <div style={{ color: '#9ca3af', fontSize: '12px' }}>
-                  {isLoading ? 'Loading...' : 'No songs available'}
-                </div>
-              )}
-            </div>
-
-            {/* Progress Bar */}
-            {currentSong && (
-              <div style={{ padding: '8px 16px' }}>
-                <input
-                  type="range"
-                  min="0"
-                  max={duration || 0}
-                  value={currentTime}
-                  onChange={e => {
-                    const newTime = parseFloat(e.target.value);
-                    setCurrentTime(newTime);
-                    if (audioRef.current) {
-                      audioRef.current.currentTime = newTime;
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    height: '4px',
-                    cursor: 'pointer',
-                    backgroundColor: '#2a2a3a',
-                    outline: 'none',
-                    borderRadius: '2px',
-                    accentColor: '#FBC80D'
-                  }}
-                />
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    marginTop: '4px',
-                    fontSize: '11px',
-                    color: '#9ca3af'
-                  }}
-                >
-                  <span>{formatTime(currentTime)}</span>
-                  <span>{formatTime(duration)}</span>
-                </div>
-              </div>
-            )}
-
-            {/* Controls */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '12px'
-              }}
-            >
-              <button
-                onClick={() => setShuffle(!shuffle)}
-                style={{
-                  background: shuffle ? 'rgba(251, 200, 13, 0.2)' : 'transparent',
-                  border: `1px solid ${shuffle ? '#FBC80D' : '#2a2a3a'}`,
-                  color: shuffle ? '#FBC80D' : '#9ca3af',
-                  cursor: 'pointer',
-                  padding: '6px',
-                  borderRadius: '4px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  transition: 'all 0.2s'
-                }}
-                title="Shuffle"
-              >
-                <Shuffle size={16} />
-              </button>
-
-              <button
-                onClick={playPreviousSong}
-                disabled={playlist.length === 0}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#FBC80D',
-                  cursor: playlist.length === 0 ? 'not-allowed' : 'pointer',
-                  padding: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  opacity: playlist.length === 0 ? 0.5 : 1
-                }}
-                title="Previous"
-              >
-                <SkipBack size={18} fill="#FBC80D" />
-              </button>
-
-              <button
-                onClick={handlePlayPause}
-                disabled={playlist.length === 0}
-                style={{
-                  background: '#FBC80D',
-                  border: 'none',
-                  color: '#0f0f1e',
-                  cursor: playlist.length === 0 ? 'not-allowed' : 'pointer',
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  fontWeight: '600',
-                  opacity: playlist.length === 0 ? 0.5 : 1,
-                  transition: 'all 0.2s'
-                }}
-                title={isPlaying ? 'Pause' : 'Play'}
-              >
-                {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
-              </button>
-
-              <button
-                onClick={playNextSong}
-                disabled={playlist.length === 0}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#FBC80D',
-                  cursor: playlist.length === 0 ? 'not-allowed' : 'pointer',
-                  padding: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  opacity: playlist.length === 0 ? 0.5 : 1
-                }}
-                title="Next"
-              >
-                <SkipForward size={18} fill="#FBC80D" />
-              </button>
-
-              <button
-                onClick={toggleRepeatMode}
-                style={{
-                  background:
-                    repeatMode === 'off'
-                      ? 'transparent'
-                      : 'rgba(251, 200, 13, 0.2)',
-                  border: `1px solid ${
-                    repeatMode === 'off'
-                      ? '#2a2a3a'
-                      : '#FBC80D'
-                  }`,
-                  color:
-                    repeatMode === 'off'
-                      ? '#9ca3af'
-                      : '#FBC80D',
-                  cursor: 'pointer',
-                  padding: '6px',
-                  borderRadius: '4px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  fontSize: '12px',
-                  fontWeight: '600',
-                  transition: 'all 0.2s'
-                }}
-                title={`Repeat: ${repeatMode}`}
-              >
-                <Repeat size={16} style={{ marginRight: '2px' }} />
-                {repeatMode === 'one' && <span style={{ fontSize: '10px' }}>1</span>}
-              </button>
-            </div>
-
-            {/* Volume Control */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '0 16px 12px'
-              }}
-            >
-              <Volume2 size={16} color="#9ca3af" />
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.1"
-                value={volume}
-                onChange={e => setVolume(parseFloat(e.target.value))}
-                style={{
-                  flex: 1,
-                  height: '4px',
-                  cursor: 'pointer',
-                  backgroundColor: '#2a2a3a',
-                  outline: 'none',
-                  borderRadius: '2px',
-                  accentColor: '#FBC80D'
-                }}
-              />
-              <span style={{ fontSize: '11px', color: '#9ca3af', minWidth: '20px' }}>
-                {Math.round(volume * 100)}%
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#FBC80D' }}>
+              <Music size={20} />
+              <span style={{ fontWeight: 'bold', fontSize: '1.05rem', letterSpacing: '0.5px' }}>
+                MUSIC PLAYLIST
+              </span>
+              <span style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.4)', letterSpacing: '0.5px' }}>
+                (DRAG)
               </span>
             </div>
-
-            {/* Playlist Button */}
             <button
-              onClick={() => setIsExpanded(true)}
-              disabled={playlist.length === 0}
+              className="no-drag"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleMusicOpen();
+              }}
               style={{
-                width: '100%',
-                padding: '10px',
-                background: 'rgba(251, 200, 13, 0.1)',
-                border: '1px solid #FBC80D',
+                background: 'rgba(255,255,255,0.08)',
+                border: '1px solid rgba(251,200,13,0.3)',
+                borderRadius: '6px',
                 color: '#FBC80D',
-                cursor: playlist.length === 0 ? 'not-allowed' : 'pointer',
-                borderTop: '1px solid #FBC80D',
-                borderRadius: '0 0 10px 10px',
-                fontWeight: '600',
-                fontSize: '13px',
+                cursor: 'pointer',
+                padding: '4px 6px',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                transition: 'all 0.2s',
-                opacity: playlist.length === 0 ? 0.5 : 1
+                justifyContent: 'center'
               }}
-              title="View playlist"
+              title="Minimize to pill"
             >
-              <List size={16} />
-              Playlist ({filteredPlaylist.length})
+              <ChevronDown size={18} />
             </button>
-          </>
-        )}
-      </div>
-    </>
+          </div>
+
+          <div style={{ marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+            <div style={{ color: '#fff', fontWeight: 'bold', fontSize: '0.95rem', marginBottom: '3px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {musicTracks[currentTrackIndex]?.title || 'No Track'}
+            </div>
+            <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.75rem' }}>
+              by {musicTracks[currentTrackIndex]?.username || 'Unknown'}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', marginBottom: '12px' }}>
+            <button
+              className="no-drag"
+              onClick={() => {
+                const newIndex = currentTrackIndex > 0 ? currentTrackIndex - 1 : musicTracks.length - 1;
+                setCurrentTrackIndex(newIndex);
+                setIsPlaying(true);
+              }}
+              style={{ background: 'rgba(251,200,13,0.2)', border: '1px solid rgba(251,200,13,0.4)', color: '#FBC80D', padding: '8px', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              title="Previous"
+            >
+              <SkipForward size={18} style={{ transform: 'rotate(180deg)' }} />
+            </button>
+
+            <button
+              className="no-drag"
+              onClick={() => setIsPlaying(!isPlaying)}
+              style={{ background: 'linear-gradient(135deg, #FBC80D, #FFD700)', border: 'none', color: '#000', padding: '12px', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 16px rgba(251,200,13,0.4)' }}
+              title={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? <Pause size={24} /> : <Play size={24} />}
+            </button>
+
+            <button
+              className="no-drag"
+              onClick={() => {
+                const newIndex = currentTrackIndex < musicTracks.length - 1 ? currentTrackIndex + 1 : 0;
+                setCurrentTrackIndex(newIndex);
+                setIsPlaying(true);
+              }}
+              style={{ background: 'rgba(251,200,13,0.2)', border: '1px solid rgba(251,200,13,0.4)', color: '#FBC80D', padding: '8px', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              title="Next"
+            >
+              <SkipForward size={18} />
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <button
+              className="no-drag"
+              onClick={() => setIsMuted(!isMuted)}
+              style={{ background: 'none', border: 'none', color: isMuted ? '#ff6b8f' : '#FBC80D', cursor: 'pointer', padding: '4px' }}
+              title={isMuted ? 'Unmute' : 'Mute'}
+            >
+              {isMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+            </button>
+            <input
+              className="no-drag"
+              type="range"
+              min="0"
+              max="100"
+              value={volume * 100}
+              onChange={(e) => setVolume(parseFloat(e.target.value) / 100)}
+              style={{ flex: 1, accentColor: '#FBC80D' }}
+              title="Volume"
+            />
+            <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.75rem', minWidth: '35px' }}>
+              {Math.round(volume * 100)}%
+            </span>
+          </div>
+
+          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)', marginBottom: '6px', fontWeight: 'bold', letterSpacing: '0.5px' }}>
+            PLAYLIST ({musicTracks.length})
+          </div>
+          <div className="no-drag" style={{ maxHeight: '150px', overflowY: 'auto', background: 'rgba(0,0,0,0.3)', borderRadius: '8px', padding: '6px' }}>
+            {musicTracks.map((track, idx) => (
+              <button
+                key={track.id || idx}
+                className="no-drag"
+                onClick={() => {
+                  setCurrentTrackIndex(idx);
+                  setIsPlaying(true);
+                }}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  background: idx === currentTrackIndex ? 'rgba(251,200,13,0.2)' : 'transparent',
+                  border: idx === currentTrackIndex ? '1px solid rgba(251,200,13,0.4)' : '1px solid transparent',
+                  color: idx === currentTrackIndex ? '#FBC80D' : 'rgba(255,255,255,0.7)',
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  marginBottom: '4px',
+                  fontSize: '0.8rem',
+                  fontFamily: 'Bebas Neue, sans-serif',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                <div style={{ fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {idx === currentTrackIndex ? '▶ ' : ''}{track.title}
+                </div>
+                <div style={{ fontSize: '0.7rem', opacity: 0.7, marginTop: '2px' }}>
+                  by {track.username || 'Unknown'}
+                </div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <audio
+        ref={audioRef}
+        src={musicTracks[currentTrackIndex]?.music_url}
+        autoPlay={isPlaying}
+        loop={false}
+        onEnded={() => {
+          const nextIndex = currentTrackIndex < musicTracks.length - 1 ? currentTrackIndex + 1 : 0;
+          setCurrentTrackIndex(nextIndex);
+          setIsPlaying(true);
+        }}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+      />
+    </div>
   );
 }

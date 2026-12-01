@@ -246,19 +246,18 @@ export default function BattleArena({
     }
   }, []); // Only run once on mount
 
-  // EFFECT: Persist game state to room every 5 seconds
+  // EFFECT: Immediately persist game state to room (150ms debounce) for real-time Caution Mode & room sync
   useEffect(() => {
     if (!roomCode || !gameState) return;
 
-    const interval = setInterval(async () => {
+    const debounceTimer = setTimeout(async () => {
       const result = await updateGameRoom(roomCode, gameState);
       if (result.error) {
         console.warn('Failed to persist game state:', result.error);
-        // Don't show error UI every 5 seconds, just log it
       }
-    }, 5000); // Every 5 seconds
+    }, 150);
 
-    return () => clearInterval(interval);
+    return () => clearTimeout(debounceTimer);
   }, [roomCode, gameState]);
 
   useEffect(() => {
@@ -3987,10 +3986,9 @@ export default function BattleArena({
             onCancel={handleCancelAllianceFormation}
           />
         )}
-
-        {/* Music Player */}
-        <MusicPlayer />
       </div>
+      {/* Floating Draggable Music Player (Outside frame for 1:1 viewport tracking & no End Turn overlap) */}
+      <MusicPlayer />
     </div>
   );
 }

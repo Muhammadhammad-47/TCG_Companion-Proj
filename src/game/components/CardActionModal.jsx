@@ -3,7 +3,6 @@ import { ACTION_CARDS } from '../data/cards';
 import { CHARACTERS, ZOMBIE_PROFILE, getAssetUrl } from '../data/characters';
 import { soundFX } from '../utils/audio';
 import { ArrowLeft, Zap, Shield, Sparkles, Flame, Brain, Skull, Heart, Swords, Target, Play, X, Trash2, QrCode, ShoppingBag } from 'lucide-react';
-import CardVFXWrapper from '../kontrola/vfx/CardVFXWrapper';
 import ElementIcon from './ElementIcon';
 
 export default function CardActionModal({
@@ -621,108 +620,137 @@ export default function CardActionModal({
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))',
-                    gap: '10px',
-                    maxHeight: '480px',
+                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gap: '12px',
+                    maxHeight: '500px',
                     overflowY: 'auto',
-                    paddingRight: '6px'
+                    overflowX: 'hidden',
+                    paddingRight: '6px',
+                    alignItems: 'stretch'
                   }}
                 >
                   {(activePlayer.actionCardsHand || []).map(card => {
                     const isSelected = selectedInstanceId === card.instanceId;
                     const disabledForZombie = false; // Kontrol/Blitz are character abilities, not action cards
+                    const isAttackCard = card.category === 'Attack' || card.type === 'ATTACK';
+                    const isDefenseCard = card.category === 'Defense' || card.type === 'DEFENSE';
+                    const isHealCard = card.category === 'Vitality' || card.type === 'VITALITY' || card.type === 'HEAL';
+                    const accentColor = isSelected
+                      ? '#FBC80D'
+                      : isAttackCard
+                        ? 'rgba(237, 30, 36, 0.55)'
+                        : isDefenseCard
+                          ? 'rgba(0, 240, 255, 0.5)'
+                          : isHealCard
+                            ? 'rgba(57, 255, 20, 0.5)'
+                            : 'rgba(255, 255, 255, 0.2)';
 
                     return (
-                      <CardVFXWrapper
+                      <div
                         key={card.instanceId}
-                        cardName={card.name}
-                        isSelected={isSelected}
-                        enable3DTilt={true}
                         onClick={() => !disabledForZombie && handleActionClick(card)}
                         style={{
-                          background: isSelected ? 'rgba(251, 200, 13, 0.18)' : 'rgba(255, 255, 255, 0.04)',
-                          borderRadius: '10px',
+                          background: isSelected
+                            ? 'linear-gradient(180deg, rgba(251, 200, 13, 0.2) 0%, rgba(10, 14, 28, 0.96) 100%)'
+                            : 'rgba(10, 14, 28, 0.92)',
+                          border: `1.5px solid ${accentColor}`,
+                          boxShadow: isSelected ? '0 0 18px rgba(251, 200, 13, 0.35)' : '0 4px 12px rgba(0, 0, 0, 0.45)',
+                          borderRadius: '12px',
                           padding: '12px',
                           cursor: disabledForZombie ? 'not-allowed' : 'pointer',
                           opacity: disabledForZombie ? 0.4 : 1,
-                          transition: 'all 0.2s ease',
+                          transition: 'border-color 0.18s ease, box-shadow 0.18s ease',
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: '4px'
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          minWidth: 0,
+                          overflow: 'hidden'
                         }}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: '1.3rem', display: 'inline-flex', alignItems: 'center' }}>
-                            {card.iconPath ? (
-                              <img src={getAssetUrl(card.iconPath)} alt={card.name} style={{ width: '22px', height: '22px', objectFit: 'contain' }} />
-                            ) : (
-                              card.icon
-                            )}
-                          </span>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            {(card.category === 'Attack' || card.type === 'ATTACK') && (
-                              <span style={{
-                                fontSize: '0.65rem',
-                                background: 'rgba(237, 30, 36, 0.2)',
-                                border: '1px solid #ED1E24',
-                                color: '#ff6b8f',
-                                padding: '1px 5px',
-                                borderRadius: '4px',
-                                fontWeight: 'bold'
-                              }}>
-                                ⚔️ ATTACK
-                              </span>
-                            )}
-                            {(card.category === 'Defense' || card.type === 'DEFENSE') && (
-                              <span style={{
-                                fontSize: '0.65rem',
-                                background: 'rgba(0, 240, 255, 0.15)',
-                                border: '1px solid #00f0ff',
-                                color: '#00f0ff',
-                                padding: '1px 5px',
-                                borderRadius: '4px',
-                                fontWeight: 'bold'
-                              }}>
-                                🛡️ DEFENSE
-                              </span>
-                            )}
-                            {(card.category === 'Vitality' || card.type === 'VITALITY' || card.type === 'HEAL') && (
-                              <span style={{
-                                fontSize: '0.65rem',
-                                background: 'rgba(57, 255, 20, 0.15)',
-                                border: '1px solid #39ff14',
-                                color: '#39ff14',
-                                padding: '1px 5px',
-                                borderRadius: '4px',
-                                fontWeight: 'bold'
-                              }}>
-                                💚 HEAL
-                              </span>
-                            )}
-                            <span
-                              style={{
-                                fontSize: '0.72rem',
-                                background: 'rgba(251, 200, 13, 0.15)',
-                                border: '1px solid #FBC80D',
-                                color: '#FBC80D',
-                                padding: '2px 6px',
-                                borderRadius: '4px',
-                                fontWeight: 'bold',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '2px'
-                              }}
-                            >
-                              <Zap size={10} fill="#FBC80D" /> {card.costET} ET
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '1.25rem', display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                              {card.iconPath ? (
+                                <img src={getAssetUrl(card.iconPath)} alt={card.name} style={{ width: '22px', height: '22px', objectFit: 'contain' }} />
+                              ) : (
+                                card.icon
+                              )}
                             </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                              {isAttackCard && (
+                                <span style={{
+                                  fontSize: '0.64rem',
+                                  background: 'rgba(237, 30, 36, 0.2)',
+                                  border: '1px solid #ED1E24',
+                                  color: '#ff6b8f',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  fontWeight: 'bold'
+                                }}>
+                                  ⚔️ ATTACK
+                                </span>
+                              )}
+                              {isDefenseCard && (
+                                <span style={{
+                                  fontSize: '0.64rem',
+                                  background: 'rgba(0, 240, 255, 0.15)',
+                                  border: '1px solid #00f0ff',
+                                  color: '#00f0ff',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  fontWeight: 'bold'
+                                }}>
+                                  🛡️ DEFENSE
+                                </span>
+                              )}
+                              {isHealCard && (
+                                <span style={{
+                                  fontSize: '0.64rem',
+                                  background: 'rgba(57, 255, 20, 0.15)',
+                                  border: '1px solid #39ff14',
+                                  color: '#39ff14',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  fontWeight: 'bold'
+                                }}>
+                                  💚 HEAL
+                                </span>
+                              )}
+                              <span
+                                style={{
+                                  fontSize: '0.72rem',
+                                  background: 'rgba(251, 200, 13, 0.15)',
+                                  border: '1px solid #FBC80D',
+                                  color: '#FBC80D',
+                                  padding: '2px 6px',
+                                  borderRadius: '4px',
+                                  fontWeight: 'bold',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '2px'
+                                }}
+                              >
+                                <Zap size={10} fill="#FBC80D" /> {card.costET} ET
+                              </span>
+                            </div>
                           </div>
+                          <strong style={{ fontSize: '0.95rem', color: isSelected ? '#FBC80D' : '#ffffff', letterSpacing: '0.3px' }}>
+                            {card.name}
+                          </strong>
+                          <p style={{
+                            fontSize: '0.78rem',
+                            color: '#cbd5e1',
+                            margin: 0,
+                            lineHeight: '1.4',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 4,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden'
+                          }} title={card.desc}>
+                            {card.desc}
+                          </p>
                         </div>
-                        <strong style={{ fontSize: '0.92rem', color: isSelected ? '#fff' : '#e0e0e0', marginTop: '4px' }}>
-                          {card.name}
-                        </strong>
-                        <p style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', margin: 0, lineHeight: '1.3' }}>
-                          {card.desc}
-                        </p>
                         {/* BUG 8 FIX: DISCARD button inside the card tile */}
                         {onDiscardCard && (
                           <button
@@ -733,13 +761,13 @@ export default function CardActionModal({
                               onClose();
                             }}
                             style={{
-                              marginTop: '6px',
-                              background: 'rgba(237, 30, 36, 0.18)',
+                              marginTop: '4px',
+                              background: 'rgba(237, 30, 36, 0.16)',
                               border: '1px solid rgba(237, 30, 36, 0.5)',
-                              color: '#ED1E24',
+                              color: '#fca5a5',
                               borderRadius: '6px',
-                              padding: '4px 8px',
-                              fontSize: '0.72rem',
+                              padding: '5px 8px',
+                              fontSize: '0.74rem',
                               fontWeight: 'bold',
                               cursor: 'pointer',
                               display: 'flex',
@@ -753,7 +781,7 @@ export default function CardActionModal({
                             <Trash2 size={11} /> DISCARD
                           </button>
                         )}
-                      </CardVFXWrapper>
+                      </div>
                     );
                   })}
                 </div>
@@ -1174,8 +1202,8 @@ export default function CardActionModal({
                           <span>🔒 NO CHARACTER MOVES</span>
                         ) : (
                           <>
-                            <Play size={16} fill="#000" />
-                            <span>CONFIRM &amp; GO</span>
+                            <Play size={16} fill="#000" color="#000" />
+                            <span style={{ color: '#000', fontWeight: '900' }}>CONFIRM &amp; GO</span>
                           </>
                         )}
                       </button>
