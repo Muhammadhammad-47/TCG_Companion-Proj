@@ -1,16 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  ArrowLeft, 
-  AlertTriangle, 
-  ShieldCheck, 
-  ShoppingBag, 
-  RefreshCw, 
-  Zap, 
-  Heart, 
+import {
+  ArrowLeft,
+  AlertTriangle,
+  ShieldCheck,
+  ShoppingBag,
+  RefreshCw,
+  Zap,
+  Heart,
   Radio,
-  Sparkles, 
-  QrCode, 
+  QrCode,
   Crown,
   Lock,
   History,
@@ -22,7 +21,7 @@ import { CHARACTERS, getAssetUrl } from '../game/data/characters';
 import ElementIcon from '../game/components/ElementIcon';
 import { characterLicenseService } from '../services/characterLicenseService';
 import { authService } from '../services/authService';
-import { 
+import {
   fetchSessionByCode,
   fetchSessionScores,
   subscribeToSessionScores
@@ -71,8 +70,6 @@ export default function CautionModePage() {
     const uid = user?.id || 'guest';
     const prof = profileParam || userProfile;
 
-    // Check PRO / Premium / VIP status:
-    // If user has PRO subscription or is admin, all 7 characters are unlocked!
     const isProOrPremium = Boolean(
       prof?.is_premium === true ||
       prof?.is_pro === true ||
@@ -112,8 +109,7 @@ export default function CautionModePage() {
 
       if (verified.length > 0) {
         setSelectedCharacterId(prev => prev || verified[0].id);
-        const char = verified[0];
-        setPlayerHP(char.baseHP || 100);
+        setPlayerHP(verified[0].baseHP || 100);
       } else {
         setSelectedCharacterId(null);
       }
@@ -159,7 +155,6 @@ export default function CautionModePage() {
     return () => { isMounted = false; };
   }, []);
 
-  // When selected character changes, update default HP
   useEffect(() => {
     if (selectedCharacterId && CHARACTERS[selectedCharacterId]) {
       setPlayerHP(CHARACTERS[selectedCharacterId].baseHP || 100);
@@ -202,7 +197,6 @@ export default function CautionModePage() {
     setSyncStatus('Connecting to Score Calculator room...');
 
     try {
-      // 1. Primary: Connect to Score Calculator Room (active_game_rooms)
       const roomRes = await fetchGameRoom(cleanCode);
       if (roomRes && roomRes.gameState) {
         setConnectedRoomCode(cleanCode);
@@ -210,13 +204,12 @@ export default function CautionModePage() {
         setLinkedRoomPlayerId(resolveMatchedPlayerId(roomRes.gameState, selectedCharacterId));
         setActiveSession(null);
         setIsJoined(true);
-        setSyncStatus(`Connected to Score Calculator Room #${cleanCode} (View-Only Live Sync)`);
+        setSyncStatus(`Live Sync Active · Room #${cleanCode}`);
         soundFX?.playPowerUp?.();
         setIsSyncing(false);
         return;
       }
 
-      // 2. Fallback: Legacy Caution Session
       const session = await fetchSessionByCode(cleanCode);
       if (session) {
         setActiveSession(session);
@@ -225,7 +218,7 @@ export default function CautionModePage() {
         const scores = await fetchSessionScores(session.id);
         setSessionScores(scores);
         setIsJoined(true);
-        setSyncStatus(`Connected to Captain's Session #${session.code} (View-Only)`);
+        setSyncStatus(`Connected to Session #${session.code} (View-Only)`);
         soundFX?.playPowerUp?.();
         setIsSyncing(false);
         return;
@@ -239,13 +232,12 @@ export default function CautionModePage() {
     }
   };
 
-  // Realtime subscription + 4s polling fallback while connected to Score Calculator room
   useEffect(() => {
     if (!isJoined || !connectedRoomCode) return;
 
     const unsub = subscribeToGameRoom(connectedRoomCode, (updatedState) => {
       setRoomGameState(updatedState);
-      setSyncStatus(`Synced live with Room #${connectedRoomCode}`);
+      setSyncStatus(`Live Sync Active · Room #${connectedRoomCode}`);
     });
 
     const pollInterval = setInterval(async () => {
@@ -263,7 +255,6 @@ export default function CautionModePage() {
     };
   }, [isJoined, connectedRoomCode]);
 
-  // Realtime subscription for legacy Caution Session fallback
   useEffect(() => {
     if (!isJoined || !activeSession?.id) return;
     const unsub = subscribeToSessionScores(activeSession.id, async () => {
@@ -273,7 +264,6 @@ export default function CautionModePage() {
     return () => unsub?.();
   }, [isJoined, activeSession?.id]);
 
-  // Re-match player slot when recovered character changes
   useEffect(() => {
     if (roomGameState && selectedCharacterId) {
       setLinkedRoomPlayerId(prev => prev || resolveMatchedPlayerId(roomGameState, selectedCharacterId));
@@ -282,576 +272,516 @@ export default function CautionModePage() {
 
   const selectedChar = CHARACTERS[selectedCharacterId] || ownedCards[0] || null;
 
+  // Normalize room players (handles both BattleArena object players and KontrolaArena string IDs)
+  const rawPlayers = Array.isArray(roomGameState?.players) ? roomGameState.players : [];
+  const roomPlayers = rawPlayers.map((p) => {
+    if (p && typeof p === 'object') return p;
+    const cState = roomGameState?.characterStates?.[p] || {};
+    return {
+      id: p,
+      name: roomGameState?.playerNames?.[p] || cState.name || String(p),
+      characterId: cState.id || cState.characterId,
+      hp: cState.hp ?? 0,
+      energyTokens: cState.energyTokens ?? 0,
+      shield: cState.shield ?? 0,
+      level: cState.level ?? 1
+    };
+  });
+  const matchedPlayer = roomPlayers.find(p => String(p.id) === String(linkedRoomPlayerId)) || null;
+  const liveHP = matchedPlayer ? (matchedPlayer.hp ?? 0) : playerHP;
+  const liveET = matchedPlayer ? (matchedPlayer.energyTokens ?? 0) : 5;
+  const liveShield = matchedPlayer ? (matchedPlayer.shield ?? 0) : 0;
+  const liveLevel = matchedPlayer ? (matchedPlayer.level ?? 1) : 1;
+  const cardHistoryLogs = roomGameState?.logs || roomGameState?.history || [];
+
   return (
     <div className="caution-container">
-      {/* Background Ambient Neon */}
       <div className="caution-bg-glow-orange"></div>
       <div className="caution-bg-glow-cyan"></div>
 
-      {/* STICKY ACCESSIBLE HEADER */}
+      {/* COMPACT CYBER HUD HEADER */}
       <header className="caution-header">
-        <button 
-          className="caution-back-btn" 
+        <button
+          className="caution-back-btn"
           onClick={() => {
             soundFX?.playMenuSelect?.();
             navigate('/');
           }}
           title="Return to Main Hub"
         >
-          <ArrowLeft size={18} />
+          <ArrowLeft size={16} />
           <span>EXIT TO HUB</span>
         </button>
 
         <div className="caution-title-group">
           <div className="caution-title">
-            <AlertTriangle size={24} color="#ffaa33" />
-            <span>SINGLE PLAYER - CAUTION MODE</span>
+            <AlertTriangle size={20} color="#FBC80D" />
+            <span>CAUTION MODE · DIGITAL RECOVERY</span>
           </div>
           <div className="caution-subtitle">
-            Digital Card Recovery · Hybrid Match Session Sync
+            {isJoined
+              ? `Connected to Score Calculator #${connectedRoomCode || activeSession?.code} · View-Only Live Sync`
+              : 'Recover Forgotten Card & Connect to Score Calculator via Room Code'}
           </div>
         </div>
 
-        {/* Balance spacer */}
-        <div style={{ width: '90px' }} className="caution-header-spacer"></div>
+        {/* Right HUD Status / Disconnect */}
+        {isJoined ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <span className="badge-digital" style={{ background: 'rgba(57, 255, 20, 0.12)', borderColor: '#39ff14', color: '#39ff14' }}>
+              <Lock size={13} /> #{connectedRoomCode || activeSession?.code} · VIEW-ONLY
+            </span>
+            <button
+              className="caution-secondary-btn"
+              onClick={() => {
+                setIsJoined(false);
+                setConnectedRoomCode(null);
+                setRoomGameState(null);
+                setLinkedRoomPlayerId(null);
+                setActiveSession(null);
+                setSyncStatus('');
+              }}
+              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+            >
+              Disconnect
+            </button>
+          </div>
+        ) : (
+          <div style={{ width: '90px' }} />
+        )}
       </header>
 
-      {/* Main Content Area */}
+      {/* MAIN CONTENT */}
       <main className="caution-content-area">
-        <div className="caution-card">
-          {/* 1. Loading State */}
-          {isLoadingPurchases ? (
-            <div style={{ textAlign: 'center', padding: '40px 20px' }}>
-              <RefreshCw size={36} color="#ffaa33" style={{ animation: 'spin 1.5s linear infinite' }} />
-              <h3 style={{ color: '#ffaa33', fontSize: '1.3rem', marginTop: '16px' }}>
-                VERIFYING PURCHASE RECORDS...
-              </h3>
-              <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
-                Checking account for registered physical and digital cards.
-              </p>
+        {isLoadingPurchases ? (
+          <div className="caution-panel" style={{ textAlign: 'center', padding: '50px 20px' }}>
+            <RefreshCw size={36} color="#FBC80D" style={{ animation: 'spin 1.5s linear infinite' }} />
+            <h3 style={{ color: '#FBC80D', fontSize: '1.3rem', marginTop: '16px' }}>
+              VERIFYING PURCHASE RECORDS...
+            </h3>
+            <p style={{ color: '#94a3b8', fontSize: '0.92rem' }}>
+              Checking account for registered physical and digital cards.
+            </p>
+          </div>
+        ) : ownedCards.length === 0 ? (
+          /* NO VERIFIED CARD FOUND */
+          <div className="caution-panel" style={{ textAlign: 'center', padding: '40px 20px', maxWidth: '720px', margin: '20px auto' }}>
+            <div style={{ display: 'inline-flex', padding: '14px', borderRadius: '50%', background: 'rgba(237, 30, 36, 0.15)', marginBottom: '14px' }}>
+              <AlertTriangle size={40} color="#ED1E24" />
             </div>
-          ) : ownedCards.length === 0 ? (
-            /* 2. NO PURCHASE FOUND -> CANNOT PLAY WITHOUT VERIFIED CARD */
-            <div style={{ textAlign: 'center', padding: '30px 16px' }}>
-              <div style={{ display: 'inline-flex', padding: '14px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.15)', marginBottom: '16px' }}>
-                <AlertTriangle size={40} color="#ef4444" />
+            <h3 style={{ fontSize: '1.5rem', fontWeight: '900', color: '#ED1E24', marginBottom: '8px' }}>
+              NO VERIFIED CARD FOUND
+            </h3>
+            <p style={{ color: '#cbd5e1', maxWidth: '560px', margin: '0 auto 18px', fontSize: '0.95rem', lineHeight: '1.5' }}>
+              Caution Mode recovers your physical card digitally if you forgot it. Scan your physical card QR code or purchase a digital license in the Store to enter.
+            </p>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button className="caution-cta-btn" onClick={() => setIsQRScannerOpen(true)}>
+                <QrCode size={18} />
+                <span>SCAN PHYSICAL CARD QR</span>
+              </button>
+              <button className="caution-secondary-btn" onClick={() => setIsStoreOpen(true)}>
+                <ShoppingBag size={18} />
+                <span>VISIT CARD STORE</span>
+              </button>
+              <button className="caution-secondary-btn" onClick={() => checkAccountPurchases(currentUser)}>
+                <RefreshCw size={16} />
+                <span>RE-CHECK</span>
+              </button>
+            </div>
+          </div>
+        ) : !isJoined ? (
+          /* PRE-JOIN: FULL-WIDTH 2-COLUMN SETUP (CARD RECOVERY + ROOM CODE CONNECT) */
+          <div className="caution-setup-grid">
+            {/* Left: Verified Roster Picker */}
+            <div className="caution-panel">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#39ff14', fontWeight: '800', fontSize: '0.92rem' }}>
+                  <ShieldCheck size={18} />
+                  <span>{ownedCards.length} VERIFIED CARD{ownedCards.length > 1 ? 'S' : ''} READY FOR RECOVERY</span>
+                </div>
+                {(userProfile?.is_premium || userProfile?.is_pro || userProfile?.is_admin || ownedCards.length === Object.keys(CHARACTERS).length) && (
+                  <span className="badge-digital">
+                    <Crown size={13} /> PRO / VIP ALL-ACCESS
+                  </span>
+                )}
               </div>
-              <h3 style={{ fontSize: '1.4rem', fontWeight: '900', color: '#ef4444', marginBottom: '8px' }}>
-                NO VERIFIED CARD FOUND
-              </h3>
-              <p style={{ color: '#cbd5e1', maxWidth: '600px', margin: '0 auto 16px', fontSize: '0.95rem', lineHeight: '1.5' }}>
-                Caution Mode allows players who own a card physically to recover it digitally if they forget it. To enter, you must verify your physical card QR code or own a digital card license.
-              </p>
 
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                <button
-                  className="caution-cta-btn"
-                  onClick={() => setIsQRScannerOpen(true)}
-                >
-                  <QrCode size={20} />
-                  <span>SCAN PHYSICAL CARD QR CODE</span>
-                </button>
+              <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginBottom: '8px' }}>
+                Select the character card you forgot to bring:
+              </div>
 
-                <button
-                  className="caution-secondary-btn"
-                  onClick={() => setIsStoreOpen(true)}
-                >
-                  <ShoppingBag size={20} />
-                  <span>VISIT CARD STORE</span>
-                </button>
-
-                <button
-                  className="caution-secondary-btn"
-                  onClick={() => checkAccountPurchases(currentUser)}
-                >
-                  <RefreshCw size={18} />
-                  <span>RE-CHECK</span>
-                </button>
+              <div className="caution-char-grid">
+                {ownedCards.map(char => {
+                  const isSelected = selectedCharacterId === char.id;
+                  return (
+                    <div
+                      key={char.id}
+                      className={`caution-char-card ${isSelected ? 'selected' : ''}`}
+                      onClick={() => {
+                        soundFX?.playMenuSelect?.();
+                        setSelectedCharacterId(char.id);
+                      }}
+                    >
+                      <span className="caution-char-license-badge unlocked">VERIFIED</span>
+                      <div
+                        className="caution-char-avatar-wrap"
+                        style={{
+                          border: `2px solid ${isSelected ? '#FBC80D' : (char.themeColor || '#00f0ff')}`,
+                          boxShadow: isSelected ? `0 0 12px ${char.themeColor || '#FBC80D'}` : 'none'
+                        }}
+                      >
+                        <img src={getAssetUrl(char.image)} alt={char.name} className="caution-char-avatar-img" />
+                      </div>
+                      <div className="caution-char-name">{char.name}</div>
+                      <div className="caution-char-element-badge" style={{ color: char.themeColor || '#FBC80D', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
+                        <ElementIcon element={char.element} size={11} />
+                        <span>{char.element || 'Fighter'}</span>
+                      </div>
+                      <div className="caution-char-hp-pill">{char.baseHP} HP</div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          ) : (
-            /* 3. PURCHASE FOUND -> SHOW RECOVERED DIGITAL CARD & HYBRID GAMEPLAY */
-            <div>
-              <div className="caution-verify-success">
-                <ShieldCheck size={24} color="#10b981" />
-                <div>
-                  <strong>PURCHASE VERIFIED!</strong> You own <strong>{ownedCards.length} verified card{ownedCards.length > 1 ? 's' : ''}</strong>. Your digital card is recovered and ready for hybrid play.
+
+            {/* Right: Connect to Score Calculator + Selected Card Preview */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div className="caution-panel-cyan">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+                  <Radio size={22} color="#00f0ff" />
+                  <div>
+                    <div style={{ fontWeight: '900', fontSize: '1.05rem', color: '#00f0ff' }}>
+                      CONNECT TO SCORE CALCULATOR
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
+                      {syncStatus || 'Enter the 6-character Room Code shown in the Host / Captain Score Calculator.'}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
+                  <input
+                    type="text"
+                    placeholder="ROOM CODE"
+                    maxLength={6}
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleJoinSession(); }}
+                    style={{
+                      flex: 1,
+                      background: 'rgba(0, 0, 0, 0.7)',
+                      border: '1.5px solid rgba(0, 240, 255, 0.5)',
+                      borderRadius: '10px',
+                      color: '#FBC80D',
+                      padding: '10px 14px',
+                      fontSize: '1.1rem',
+                      letterSpacing: '3px',
+                      textAlign: 'center',
+                      fontWeight: '900',
+                      outline: 'none'
+                    }}
+                  />
+                  <button
+                    className="caution-cta-btn"
+                    onClick={handleJoinSession}
+                    disabled={isSyncing || !joinCode.trim()}
+                    style={{ padding: '10px 24px' }}
+                  >
+                    {isSyncing ? 'SYNCING...' : 'CONNECT'}
+                  </button>
                 </div>
               </div>
 
-              {/* VIP / PRO Banner */}
-              {(userProfile?.is_premium || userProfile?.is_pro || userProfile?.is_admin || ownedCards.length === Object.keys(CHARACTERS).length) && (
-                <div style={{
-                  background: 'linear-gradient(135deg, rgba(251, 200, 13, 0.15) 0%, rgba(157, 78, 221, 0.15) 100%)',
-                  border: '1.5px solid #FBC80D',
-                  borderRadius: '14px',
-                  padding: '12px 18px',
-                  marginBottom: '16px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '10px'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <Crown size={24} color="#FBC80D" />
-                    <div>
-                      <div style={{ fontSize: '1rem', fontWeight: '900', color: '#FBC80D' }}>
-                        👑 VIP ALL-ACCESS / FULL ROSTER UNLOCKED
-                      </div>
-                      <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
-                        All Character Cards are verified and available for Digital Recovery.
-                      </div>
+              {selectedChar && (
+                <div className="caution-card-preview" style={{ display: 'flex', alignItems: 'center', gap: '16px', textAlign: 'left' }}>
+                  <img
+                    src={getAssetUrl(selectedChar.image)}
+                    alt={selectedChar.name}
+                    style={{ width: '110px', height: '150px', objectFit: 'contain', borderRadius: '10px', flexShrink: 0 }}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="caution-card-name">{selectedChar.name}</div>
+                    <div className="caution-card-title">{selectedChar.title}</div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      <span className="badge-digital" style={{ background: 'rgba(255,255,255,0.06)', borderColor: selectedChar.themeColor || '#FBC80D', color: '#fff' }}>
+                        <ElementIcon element={selectedChar.element} size={13} />
+                        {selectedChar.element}
+                      </span>
+                      {selectedChar.weakness && (
+                        <span className="badge-digital" style={{ background: 'rgba(237, 30, 36, 0.14)', borderColor: 'rgba(237, 30, 36, 0.5)', color: '#fca5a5' }}>
+                          <ElementIcon element={selectedChar.weakness} size={13} />
+                          Weak: {typeof selectedChar.weakness === 'object' ? selectedChar.weakness.type : selectedChar.weakness}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
+                      Base: <strong style={{ color: '#39ff14' }}>{selectedChar.baseHP} HP</strong> · DP: -{selectedChar.defaultDP || 0} · Retreat: {selectedChar.retreatTarget || 3}+
                     </div>
                   </div>
-                  <span className="badge-digital" style={{ background: '#FBC80D', color: '#000', fontWeight: '900' }}>
-                    ALL CARDS READY
-                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* CONNECTED: FULL-WIDTH 3-COLUMN ARENA DASHBOARD */
+          <div className="caution-arena-grid">
+            {/* LEFT COLUMN: RECOVERED DIGITAL CARD & QUICK SWITCH */}
+            <div className="caution-card-preview">
+              {ownedCards.length > 1 && (
+                <div style={{ marginBottom: '10px', textAlign: 'left' }}>
+                  <label style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: '800', display: 'block', marginBottom: '4px' }}>
+                    RECOVERED CHARACTER
+                  </label>
+                  <select
+                    value={selectedCharacterId || ''}
+                    onChange={(e) => {
+                      soundFX?.playMenuSelect?.();
+                      setSelectedCharacterId(e.target.value);
+                    }}
+                    style={{
+                      width: '100%',
+                      background: 'rgba(0, 0, 0, 0.8)',
+                      border: '1px solid rgba(251, 200, 13, 0.45)',
+                      borderRadius: '8px',
+                      color: '#FBC80D',
+                      padding: '6px 10px',
+                      fontSize: '0.85rem',
+                      fontWeight: '800'
+                    }}
+                  >
+                    {ownedCards.map(c => (
+                      <option key={c.id} value={c.id}>{c.name} ({c.baseHP} HP)</option>
+                    ))}
+                  </select>
                 </div>
               )}
 
-              {/* Multiple Cards: Pick Which Card Was Forgotten */}
-              {ownedCards.length > 1 && (
-                <div style={{ marginBottom: '16px' }}>
-                  <div style={{ fontSize: '0.88rem', color: '#ffaa33', fontWeight: '800', marginBottom: '8px' }}>
-                    WHICH FORGOTTEN CARD DO YOU WANT TO RECOVER?
+              {selectedChar && (
+                <>
+                  <img src={getAssetUrl(selectedChar.image)} alt={selectedChar.name} className="caution-card-img" />
+                  <div className="caution-card-name">{selectedChar.name}</div>
+                  <div className="caution-card-title">{selectedChar.title}</div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', margin: '8px 0', flexWrap: 'wrap' }}>
+                    <span className="badge-digital" style={{ background: 'rgba(255, 255, 255, 0.08)', borderColor: selectedChar.themeColor || '#FBC80D', color: '#fff' }}>
+                      <ElementIcon element={selectedChar.element} size={13} />
+                      {selectedChar.element}
+                    </span>
+                    {selectedChar.weakness && (
+                      <span className="badge-digital" style={{ background: 'rgba(237, 30, 36, 0.15)', borderColor: 'rgba(237, 30, 36, 0.5)', color: '#fca5a5' }}>
+                        <ElementIcon element={selectedChar.weakness} size={13} />
+                        Weak: {typeof selectedChar.weakness === 'object' ? selectedChar.weakness.type : selectedChar.weakness}
+                      </span>
+                    )}
                   </div>
-                  <div className="caution-char-grid">
-                    {ownedCards.map(char => {
-                      const isSelected = selectedCharacterId === char.id;
+
+                  <span className="badge-digital" style={{ background: 'rgba(57, 255, 20, 0.12)', borderColor: '#39ff14', color: '#39ff14', marginTop: '4px' }}>
+                    <ShieldCheck size={13} /> Recovered Digital Card
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* CENTER COLUMN: VIEW-ONLY LIVE SCORE + COMBINED LEADERBOARD */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {roomPlayers.length > 0 && (
+                <div className="caution-panel-cyan" style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.8rem', color: '#00f0ff', fontWeight: '800', letterSpacing: '0.5px' }}>
+                    TRACKING PLAYER SLOT:
+                  </span>
+                  <select
+                    value={linkedRoomPlayerId != null ? String(linkedRoomPlayerId) : ''}
+                    onChange={(e) => {
+                      const matched = roomPlayers.find(p => String(p.id) === e.target.value);
+                      setLinkedRoomPlayerId(matched ? matched.id : e.target.value);
+                    }}
+                    style={{
+                      background: 'rgba(0, 0, 0, 0.85)',
+                      border: '1px solid #00f0ff',
+                      borderRadius: '8px',
+                      color: '#fff',
+                      padding: '6px 12px',
+                      fontSize: '0.85rem',
+                      fontWeight: '700'
+                    }}
+                  >
+                    {roomPlayers.map(p => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.name} ({p.hp ?? 0} HP)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="caution-score-box">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: '#FBC80D' }}>
+                  <Heart size={20} />
+                  <span style={{ fontSize: '0.95rem', fontWeight: '900', letterSpacing: '1px' }}>
+                    LIVE HIT POINTS (VIEW-ONLY)
+                  </span>
+                </div>
+
+                <div className="caution-score-number" style={{ color: liveHP <= 25 ? '#ED1E24' : '#ffffff' }}>
+                  {liveHP}
+                </div>
+
+                <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
+                  Level {liveLevel} · Base: {selectedChar?.baseHP || 100} HP · DP: -{selectedChar?.defaultDP || 0} · Retreat: {selectedChar?.retreatTarget || 3}+
+                </div>
+
+                <div style={{
+                  marginTop: '10px',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(251, 200, 13, 0.1)',
+                  border: '1px solid rgba(251, 200, 13, 0.35)',
+                  color: '#FBC80D',
+                  fontSize: '0.78rem',
+                  fontWeight: '700',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}>
+                  <Lock size={13} />
+                  <span>View-Only · Calculated live by Host / Captain</span>
+                </div>
+              </div>
+
+              {/* ET & Shield Row */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="caution-panel-cyan" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Zap size={18} color="#00f0ff" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#00f0ff' }}>Energy (ET)</span>
+                  </div>
+                  <span style={{ fontSize: '1.45rem', fontWeight: '900' }}>{liveET}</span>
+                </div>
+
+                <div className="caution-panel" style={{ padding: '12px 16px', borderColor: 'rgba(57, 255, 20, 0.35)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Shield size={18} color="#39ff14" />
+                    <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#39ff14' }}>Shield</span>
+                  </div>
+                  <span style={{ fontSize: '1.45rem', fontWeight: '900' }}>{liveShield}</span>
+                </div>
+              </div>
+
+              {/* Combined Live Scoreboard */}
+              <div className="caution-panel">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#FBC80D', fontWeight: '900', fontSize: '0.95rem' }}>
+                    <Trophy size={17} />
+                    <span>LIVE SCOREBOARD (DIGITAL + PHYSICAL)</span>
+                  </div>
+                  <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                    {roomPlayers.length || sessionScores.length} players
+                  </span>
+                </div>
+
+                {roomPlayers.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                    {[...roomPlayers].sort((a, b) => (b.hp || 0) - (a.hp || 0)).map((p, idx) => {
+                      const isMe = String(p.id) === String(linkedRoomPlayerId);
                       return (
                         <div
-                          key={char.id}
-                          className={`caution-char-card ${isSelected ? 'selected' : ''}`}
-                          onClick={() => {
-                            soundFX?.playMenuSelect?.();
-                            setSelectedCharacterId(char.id);
+                          key={p.id || idx}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '8px 12px',
+                            borderRadius: '10px',
+                            background: isMe ? 'rgba(251, 200, 13, 0.14)' : 'rgba(255, 255, 255, 0.04)',
+                            border: isMe ? '1px solid #FBC80D' : '1px solid rgba(255, 255, 255, 0.08)'
                           }}
                         >
-                          <span className="caution-char-license-badge unlocked">👑 Verified</span>
-
-                          <div
-                            className="caution-char-avatar-wrap"
-                            style={{
-                              border: `2px solid ${isSelected ? '#ffaa33' : (char.themeColor || '#00f0ff')}`,
-                              boxShadow: isSelected ? `0 0 12px ${char.themeColor || '#ffaa33'}` : 'none'
-                            }}
-                          >
-                            <img
-                              src={getAssetUrl(char.image)}
-                              alt={char.name}
-                              className="caution-char-avatar-img"
-                            />
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <span style={{ fontWeight: '900', color: '#FBC80D', minWidth: '22px' }}>#{idx + 1}</span>
+                            <div>
+                              <div style={{ fontWeight: '800', fontSize: '0.92rem' }}>
+                                {p.name} {isMe ? <span style={{ color: '#FBC80D', fontSize: '0.78rem' }}>(YOU · DIGITAL)</span> : ''}
+                              </div>
+                              <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                                Lvl {p.level || 1} · ⚡ {p.energyTokens || 0} ET · 🛡️ {p.shield || 0}
+                              </div>
+                            </div>
                           </div>
-
-                          <div className="caution-char-name">{char.name}</div>
-                          <div className="caution-char-element-badge" style={{ color: char.themeColor || '#ffaa33', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
-                            <ElementIcon element={char.element} size={12} />
-                            <span>{char.element || 'Fighter'}</span>
-                          </div>
-                          <div className="caution-char-hp-pill">
-                            {char.baseHP} HP
+                          <div style={{ fontWeight: '900', fontSize: '1.1rem', color: (p.hp || 0) <= 25 ? '#ED1E24' : '#39ff14' }}>
+                            {p.hp ?? 0} HP
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                </div>
-              )}
-
-              {/* Session Code Join Bar (To connect with Captain) */}
-              <div style={{
-                background: 'rgba(0, 0, 0, 0.65)',
-                border: '1.5px solid rgba(255, 149, 0, 0.35)',
-                borderRadius: '14px',
-                padding: '14px 18px',
-                marginBottom: '20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Radio size={22} color={isJoined ? '#22c55e' : '#ffaa33'} />
-                  <div>
-                    <div style={{ fontWeight: '800', fontSize: '1rem' }}>
-                      {isJoined
-                        ? `Connected to Score Calculator #${connectedRoomCode || activeSession?.code} (View-Only)`
-                        : 'Connect to Score Calculator via Room Code'}
-                    </div>
-                    <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                      {syncStatus || 'Enter the Room Code shown in the Host / Captain Score Calculator to view live scores and sync card history.'}
-                    </div>
-                  </div>
-                </div>
-
-                {!isJoined ? (
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <input
-                      type="text"
-                      placeholder="ROOM CODE"
-                      maxLength={6}
-                      value={joinCode}
-                      onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                      style={{
-                        background: 'rgba(255, 255, 255, 0.08)',
-                        border: '1.5px solid rgba(255, 149, 0, 0.5)',
-                        borderRadius: '8px',
-                        color: '#ffaa33',
-                        padding: '8px 12px',
-                        fontSize: '0.95rem',
-                        letterSpacing: '2px',
-                        width: '140px',
-                        textAlign: 'center',
-                        fontWeight: '800'
-                      }}
-                    />
-                    <button
-                      className="caution-cta-btn"
-                      onClick={handleJoinSession}
-                      disabled={isSyncing || !joinCode.trim()}
-                      style={{ padding: '8px 18px', fontSize: '0.9rem' }}
-                    >
-                      JOIN
-                    </button>
+                ) : sessionScores.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {sessionScores.map((s, idx) => (
+                      <div key={s.player_id || idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)' }}>
+                        <span>#{idx + 1} {s.player_name}</span>
+                        <strong style={{ color: '#39ff14' }}>{s.score} HP</strong>
+                      </div>
+                    ))}
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span className="badge-digital" style={{ padding: '6px 12px', fontSize: '0.85rem' }}>
-                      <Lock size={14} /> Room #{connectedRoomCode || activeSession?.code} · View-Only
-                    </span>
-                    <button
-                      className="caution-secondary-btn"
-                      onClick={() => {
-                        setIsJoined(false);
-                        setConnectedRoomCode(null);
-                        setRoomGameState(null);
-                        setLinkedRoomPlayerId(null);
-                        setActiveSession(null);
-                        setSyncStatus('');
-                      }}
-                      style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                    >
-                      Disconnect
-                    </button>
+                  <div style={{ fontSize: '0.85rem', color: '#94a3b8', padding: '10px 0' }}>
+                    Waiting for Host / Captain to update player scores...
                   </div>
                 )}
               </div>
-
-              {/* Recovered Digital Card Display & View-Only Live Score + Synced Card History */}
-              {selectedChar && (() => {
-                const rawPlayers = Array.isArray(roomGameState?.players) ? roomGameState.players : [];
-                const roomPlayers = rawPlayers.map((p) => {
-                  if (p && typeof p === 'object') return p;
-                  const cState = roomGameState?.characterStates?.[p] || {};
-                  return {
-                    id: p,
-                    name: roomGameState?.playerNames?.[p] || cState.name || String(p),
-                    characterId: cState.id || cState.characterId,
-                    hp: cState.hp ?? 0,
-                    energyTokens: cState.energyTokens ?? 0,
-                    shield: cState.shield ?? 0,
-                    level: cState.level ?? 1
-                  };
-                });
-                const matchedPlayer = roomPlayers.find(p => String(p.id) === String(linkedRoomPlayerId)) || null;
-                const liveHP = matchedPlayer ? (matchedPlayer.hp ?? 0) : playerHP;
-                const liveET = matchedPlayer ? (matchedPlayer.energyTokens ?? 0) : 5;
-                const liveShield = matchedPlayer ? (matchedPlayer.shield ?? 0) : 0;
-                const liveLevel = matchedPlayer ? (matchedPlayer.level ?? 1) : 1;
-                const cardHistoryLogs = roomGameState?.logs || [];
-
-                return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                    <div className="caution-recovered-card">
-                      {/* Left Column: Wild Card Art & Badges */}
-                      <div className="caution-card-preview">
-                        <img
-                          src={getAssetUrl(selectedChar.image)}
-                          alt={selectedChar.name}
-                          className="caution-card-img"
-                        />
-                        <div className="caution-card-name">{selectedChar.name}</div>
-                        <div className="caution-card-title">{selectedChar.title}</div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', margin: '6px 0', flexWrap: 'wrap' }}>
-                          <span className="badge-digital" style={{ background: 'rgba(255, 255, 255, 0.08)', borderColor: selectedChar.themeColor || '#ffaa33', color: '#fff', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px' }}>
-                            <ElementIcon element={selectedChar.element} size={13} />
-                            {selectedChar.element}
-                          </span>
-                          {selectedChar.weakness && (
-                            <span className="badge-digital" style={{ background: 'rgba(239, 68, 68, 0.15)', borderColor: 'rgba(239, 68, 68, 0.5)', color: '#fca5a5', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px' }}>
-                              <ElementIcon element={selectedChar.weakness} size={13} />
-                              Weak: {typeof selectedChar.weakness === 'object' ? selectedChar.weakness.type : selectedChar.weakness}
-                            </span>
-                          )}
-                        </div>
-
-                        <span className="badge-digital" style={{ background: 'rgba(16, 185, 129, 0.2)', borderColor: '#10b981', color: '#10b981' }}>
-                          👑 Recovered Digital Card
-                        </span>
-                      </div>
-
-                      {/* Right Column: View-Only Live Score & Synced Status */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        {/* Player Slot Selector when connected to Score Calculator */}
-                        {isJoined && roomPlayers.length > 0 && (
-                          <div style={{
-                            background: 'rgba(0, 0, 0, 0.55)',
-                            border: '1px solid rgba(56, 189, 248, 0.35)',
-                            borderRadius: '12px',
-                            padding: '10px 14px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '10px',
-                            flexWrap: 'wrap'
-                          }}>
-                            <span style={{ fontSize: '0.8rem', color: '#38bdf8', fontWeight: '800' }}>
-                              TRACKING PLAYER SLOT:
-                            </span>
-                            <select
-                              value={linkedRoomPlayerId != null ? String(linkedRoomPlayerId) : ''}
-                              onChange={(e) => {
-                                const matched = roomPlayers.find(p => String(p.id) === e.target.value);
-                                setLinkedRoomPlayerId(matched ? matched.id : e.target.value);
-                              }}
-                              style={{
-                                background: 'rgba(15, 23, 42, 0.95)',
-                                border: '1px solid #38bdf8',
-                                borderRadius: '8px',
-                                color: '#fff',
-                                padding: '6px 10px',
-                                fontSize: '0.85rem',
-                                fontWeight: '700'
-                              }}
-                            >
-                              {roomPlayers.map(p => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} ({p.hp} HP)
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
-
-                        <div className="caution-score-box">
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: '#ffaa33' }}>
-                            <Heart size={22} />
-                            <span style={{ fontSize: '1.05rem', fontWeight: '900', letterSpacing: '0.8px' }}>
-                              LIVE HIT POINTS (VIEW-ONLY)
-                            </span>
-                          </div>
-
-                          <div
-                            className="caution-score-number"
-                            style={{ color: liveHP <= 25 ? '#ef4444' : '#ffffff' }}
-                          >
-                            {liveHP}
-                          </div>
-
-                          <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                            Level {liveLevel} · Base: {selectedChar.baseHP} HP · DP: -{selectedChar.defaultDP || 0} · Retreat: {selectedChar.retreatTarget || 3}+
-                          </div>
-
-                          <div style={{
-                            marginTop: '12px',
-                            padding: '8px 12px',
-                            borderRadius: '10px',
-                            background: 'rgba(255, 170, 51, 0.1)',
-                            border: '1px solid rgba(255, 170, 51, 0.35)',
-                            color: '#ffaa33',
-                            fontSize: '0.82rem',
-                            fontWeight: '700',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px'
-                          }}>
-                            <Lock size={14} />
-                            <span>
-                              {isJoined
-                                ? 'View-Only · Score is calculated live by Host / Captain'
-                                : 'Connect via Room Code above to view live Host / Captain score'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Secondary Read-Only Metrics: ET & Shield */}
-                        <div style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-                          gap: '10px'
-                        }}>
-                          <div style={{
-                            background: 'rgba(0, 0, 0, 0.55)',
-                            border: '1.5px solid rgba(56, 189, 248, 0.25)',
-                            borderRadius: '14px',
-                            padding: '12px 16px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between'
-                          }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <Zap size={20} color="#38bdf8" />
-                              <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#38bdf8' }}>Energy (ET)</span>
-                            </div>
-                            <span style={{ fontSize: '1.4rem', fontWeight: '900' }}>{liveET}</span>
-                          </div>
-
-                          <div style={{
-                            background: 'rgba(0, 0, 0, 0.55)',
-                            border: '1.5px solid rgba(16, 185, 129, 0.25)',
-                            borderRadius: '14px',
-                            padding: '12px 16px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between'
-                          }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <Shield size={20} color="#10b981" />
-                              <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#10b981' }}>Shield</span>
-                            </div>
-                            <span style={{ fontSize: '1.4rem', fontWeight: '900' }}>{liveShield}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Combined Leaderboard & Synced Card History (Visible when connected) */}
-                    {isJoined && (
-                      <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                        gap: '14px'
-                      }}>
-                        {/* Combined Leaderboard */}
-                        <div style={{
-                          background: 'rgba(0, 0, 0, 0.55)',
-                          border: '1.5px solid rgba(251, 200, 13, 0.3)',
-                          borderRadius: '14px',
-                          padding: '14px 16px'
-                        }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#FBC80D', fontWeight: '900', fontSize: '0.95rem', marginBottom: '10px' }}>
-                            <Trophy size={18} />
-                            <span>LIVE SCOREBOARD (VIEW-ONLY)</span>
-                          </div>
-
-                          {roomPlayers.length > 0 ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                              {[...roomPlayers].sort((a, b) => (b.hp || 0) - (a.hp || 0)).map((p, idx) => {
-                                const isMe = p.id === linkedRoomPlayerId;
-                                return (
-                                  <div
-                                    key={p.id || idx}
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'space-between',
-                                      padding: '8px 10px',
-                                      borderRadius: '10px',
-                                      background: isMe ? 'rgba(255, 170, 51, 0.16)' : 'rgba(255, 255, 255, 0.04)',
-                                      border: isMe ? '1px solid #ffaa33' : '1px solid rgba(255, 255, 255, 0.08)'
-                                    }}
-                                  >
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                      <span style={{ fontWeight: '900', color: '#FBC80D', minWidth: '20px' }}>#{idx + 1}</span>
-                                      <div>
-                                        <div style={{ fontWeight: '800', fontSize: '0.88rem' }}>
-                                          {p.name} {isMe ? '(YOU · DIGITAL)' : ''}
-                                        </div>
-                                        <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-                                          Lvl {p.level || 1} · ⚡ {p.energyTokens || 0} ET · 🛡️ {p.shield || 0}
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <div style={{ fontWeight: '900', fontSize: '1.05rem', color: (p.hp || 0) <= 25 ? '#ef4444' : '#10b981' }}>
-                                      {p.hp ?? 0} HP
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : sessionScores.length > 0 ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                              {sessionScores.map((s, idx) => (
-                                <div key={s.player_id || idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)' }}>
-                                  <span>#{idx + 1} {s.player_name}</span>
-                                  <strong style={{ color: '#10b981' }}>{s.score} HP</strong>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <div style={{ fontSize: '0.85rem', color: '#94a3b8', padding: '12px 0' }}>
-                              Waiting for Host / Captain to update player scores...
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Synced Card History */}
-                        <div style={{
-                          background: 'rgba(0, 0, 0, 0.55)',
-                          border: '1.5px solid rgba(56, 189, 248, 0.3)',
-                          borderRadius: '14px',
-                          padding: '14px 16px',
-                          display: 'flex',
-                          flexDirection: 'column'
-                        }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#38bdf8', fontWeight: '900', fontSize: '0.95rem' }}>
-                              <History size={18} />
-                              <span>SYNCED CARD HISTORY</span>
-                            </div>
-                            <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-                              {cardHistoryLogs.length} events
-                            </span>
-                          </div>
-
-                          <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
-                            {cardHistoryLogs.length > 0 ? (
-                              cardHistoryLogs.slice(0, 30).map((entry, idx) => {
-                                if (!entry) return null;
-                                const isObj = typeof entry === 'object';
-                                return (
-                                  <div
-                                    key={(isObj && entry.id) || idx}
-                                    style={{
-                                      padding: '7px 10px',
-                                      borderRadius: '8px',
-                                      background: 'rgba(255, 255, 255, 0.04)',
-                                      border: '1px solid rgba(255, 255, 255, 0.07)',
-                                      fontSize: '0.8rem',
-                                      lineHeight: '1.35'
-                                    }}
-                                  >
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#ffaa33', fontWeight: '800', fontSize: '0.74rem' }}>
-                                      <span>{(isObj && entry.actor) || 'Match'} {isObj && entry.turn ? `· Turn ${entry.turn}` : ''}</span>
-                                      {isObj && entry.amount && <span>{entry.amount}</span>}
-                                    </div>
-                                    <div style={{ color: '#e2e8f0', marginTop: '2px' }}>
-                                      {isObj ? (entry.action || JSON.stringify(entry)) : String(entry)}
-                                    </div>
-                                  </div>
-                                );
-                              })
-                            ) : (
-                              <div style={{ fontSize: '0.85rem', color: '#94a3b8', padding: '12px 0' }}>
-                                No card actions recorded yet. Card plays and combat logs from the Score Calculator will sync here automatically.
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
             </div>
-          )}
-        </div>
+
+            {/* RIGHT COLUMN: SYNCED CARD HISTORY */}
+            <div className="caution-panel-cyan caution-col-history" style={{ display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 115px)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', paddingBottom: '8px', borderBottom: '1px solid rgba(0, 240, 255, 0.2)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#00f0ff', fontWeight: '900', fontSize: '0.98rem' }}>
+                  <History size={18} />
+                  <span>SYNCED CARD HISTORY</span>
+                </div>
+                <span className="badge-digital" style={{ background: 'rgba(0, 240, 255, 0.12)', borderColor: '#00f0ff', color: '#00f0ff' }}>
+                  {cardHistoryLogs.length} events
+                </span>
+              </div>
+
+              <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '4px', flex: 1 }}>
+                {cardHistoryLogs.length > 0 ? (
+                  cardHistoryLogs.slice(0, 40).map((entry, idx) => {
+                    if (!entry) return null;
+                    const isObj = typeof entry === 'object';
+                    return (
+                      <div
+                        key={(isObj && entry.id) || idx}
+                        style={{
+                          padding: '9px 11px',
+                          borderRadius: '10px',
+                          background: 'rgba(255, 255, 255, 0.04)',
+                          border: '1px solid rgba(255, 255, 255, 0.08)',
+                          fontSize: '0.84rem',
+                          lineHeight: '1.35'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#FBC80D', fontWeight: '800', fontSize: '0.76rem' }}>
+                          <span>{(isObj && entry.actor) || 'Match'} {isObj && entry.turn ? `· Turn ${entry.turn}` : ''}</span>
+                          {isObj && entry.amount && <span style={{ color: '#00f0ff' }}>{entry.amount}</span>}
+                        </div>
+                        <div style={{ color: '#e2e8f0', marginTop: '3px' }}>
+                          {isObj ? (entry.action || JSON.stringify(entry)) : String(entry)}
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div style={{ fontSize: '0.86rem', color: '#94a3b8', padding: '24px 8px', textAlign: 'center' }}>
+                    No card actions recorded yet. Card plays and combat logs from the Score Calculator will sync here automatically.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </main>
 
-      {/* Store Modal Integration for Purchasing Character Licenses */}
       {isStoreOpen && (
         <StoreModal
           isOpen={true}
@@ -865,7 +795,6 @@ export default function CautionModePage() {
         />
       )}
 
-      {/* QR Scanner Modal for Linking Physical Cards */}
       {isQRScannerOpen && (
         <QRScannerModal
           isOpen={true}

@@ -3036,7 +3036,7 @@ export default function BattleArena({
               </div>
 
               <div className="history-entries-list">
-                {matchLogs.slice(0, 6).map((log, i) => (
+                {matchLogs.slice(0, 2).map((log, i) => (
                   <div key={i} className="history-entry-item">
                     <div className="history-actor-avatar">
                       <span className="hist-avatar-dot"></span>
@@ -3053,7 +3053,7 @@ export default function BattleArena({
                   </div>
                 ))}
                 {matchLogs.length === 0 && (
-                  <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.4)', padding: '20px' }}>
+                  <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.4)', padding: '12px' }}>
                     Match has begun. Take your action!
                   </div>
                 )}
@@ -3061,7 +3061,7 @@ export default function BattleArena({
 
               <button className="btn-view-full-history" onClick={() => setShowFullHistoryModal(true)}>
                 <ScrollText size={15} />
-                <span>COMPLETE MATCH HISTORY</span>
+                <span>SHOW ALL LOGS ({matchLogs.length})</span>
               </button>
             </div>
 
@@ -3072,7 +3072,7 @@ export default function BattleArena({
               </div>
 
               <div className="turn-action-content" style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.8)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div>• <strong>2-Dice Defense</strong>: Defender rolls $\ge 6$ on 2 Gold dice to trigger DP armor.</div>
+                <div>• <strong>2-Dice Defense</strong>: Defender rolls ≥ 6 on 2 Gold dice to trigger DP armor.</div>
                 <div>• <strong>Zombie Mode</strong>: 5+ Poison cards transforms you into an Undead with 40 HP & auto-regen.</div>
                 <div>• <strong>Victory</strong>: First player to capture 3 Stability Crystals wins the universe!</div>
               </div>

@@ -2008,7 +2008,41 @@
 }
 
 /* Right Column: History & Action */
+.match-history-panel {
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
 .history-entries-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 112px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.history-entries-list::-webkit-scrollbar,
+.full-history-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.history-entries-list::-webkit-scrollbar-track,
+.full-history-list::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.4);
+  border-radius: 4px;
+}
+
+.history-entries-list::-webkit-scrollbar-thumb,
+.full-history-list::-webkit-scrollbar-thumb {
+  background: rgba(251, 200, 13, 0.45);
+  border-radius: 4px;
+}
+
+.full-history-list {
+  max-height: 60vh;
+  overflow-y: auto;
+  padding-right: 6px;
   display: flex;
   flex-direction: column;
   gap: 6px;
