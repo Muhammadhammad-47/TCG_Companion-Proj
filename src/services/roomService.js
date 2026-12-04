@@ -200,10 +200,6 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
       return false;
     });
 
-    if ((gState.isLocked || gState.status === 'active') && !matchedExisting) {
-      return { error: 'Room is locked — the match has already started and no matching player slot was found.' };
-    }
-
     if (!matchedExisting && existingPlayers.length >= maxPlayers) {
       return { error: `Room is full — maximum ${maxPlayers} players reached.` };
     }
@@ -220,6 +216,11 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
       crystals: matchedExisting ? (matchedExisting.crystals ?? 1) : 1,
       shield: matchedExisting ? (matchedExisting.shield ?? 0) : 0,
       level: matchedExisting ? (matchedExisting.level ?? 1) : 1,
+      poisonCards: matchedExisting ? (matchedExisting.poisonCards ?? 0) : 0,
+      burnCount: matchedExisting ? (matchedExisting.burnCount ?? 0) : 0,
+      actionCardsHand: matchedExisting?.actionCardsHand?.length
+        ? matchedExisting.actionCardsHand
+        : (Array.isArray(cautionPlayer.actionCardsHand) ? cautionPlayer.actionCardsHand : []),
       isCautionMode: true,
       isRemote: true,
       isDigital: true
@@ -229,9 +230,13 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
       ? existingPlayers.map(p => (String(p.id) === String(matchedExisting.id) ? { ...p, ...playerEntry } : p))
       : [...existingPlayers, playerEntry];
 
+    const prevCautionIds = Array.isArray(gState.cautionPlayerIds) ? gState.cautionPlayerIds.map(String) : [];
+    const nextCautionIds = Array.from(new Set([...prevCautionIds, String(playerEntry.id)]));
+
     const updatedState = {
       ...gState,
       players: updatedPlayers,
+      cautionPlayerIds: nextCautionIds,
       lastCautionSyncAt: Date.now()
     };
 

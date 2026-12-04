@@ -217,7 +217,8 @@ export default function CautionModePage() {
         id: currentUser?.id || `caution_${Date.now()}`,
         name: userProfile?.username || userProfile?.display_name || selectedCharObj?.name || 'Remote Duelist',
         characterId: selectedCharObj?.id || 'chynaman',
-        startingHP: selectedCharObj?.baseHP || 100
+        startingHP: selectedCharObj?.baseHP || 100,
+        actionCardsHand: drawRandomCards(10)
       };
 
       const joinRes = await joinGameRoomAsCaution(cleanCode, cautionPlayerPayload);
@@ -563,6 +564,7 @@ export default function CautionModePage() {
   };
 
   const handleCautionInitiateCombat = ({ attacker, defender, actionCard, characterMove, amplifyBonus = 0, isBackStab = false }) => {
+    if (!isMyTurn || !matchedPlayer) return;
     setShowCardActionModal(false);
     setTurnError(null);
     const totalET = (actionCard?.costET || 0) + (characterMove?.costET || 0);

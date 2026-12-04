@@ -195,6 +195,17 @@ export default function BattleArena({
     activePlayer?.isRemote ||
     (gameState?.cautionPlayerIds || []).includes(String(activePlayer?.id))
   );
+
+  // Auto-close Captain action modals if turn transitions to a Caution Mode player
+  useEffect(() => {
+    if (isCautionPlayersTurn) {
+      setShowCardActionModal(false);
+      setShowCardZoneModal(false);
+      setShowDiscardModal(false);
+      setShowCharacterCardModal(false);
+      setIsReserveModalOpen(false);
+    }
+  }, [isCautionPlayersTurn]);
   const isZombie = activePlayer?.isZombie;
   const activeChar = isZombie ? ZOMBIE_PROFILE : (CHARACTERS[activePlayer?.characterId] || CHARACTERS.chynaman);
   const turnNum = gameState?.turnNumber || 1;
@@ -2474,7 +2485,27 @@ export default function BattleArena({
                       </div>
 
                       <div className="arena-score-meta" style={{ flex: 1, minWidth: 0 }}>
-                        <strong className="arena-player-name" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'block', maxWidth: '140px' }}>{p.name}</strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+                          <strong className="arena-player-name" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'block', maxWidth: '115px' }}>{p.name}</strong>
+                          {(p.isCautionMode || p.isRemote || (gameState?.cautionPlayerIds || []).includes(String(p.id))) && (
+                            <span
+                              title="Caution Mode Player (Plays on their own screen)"
+                              style={{
+                                fontSize: '0.6rem',
+                                fontWeight: '900',
+                                padding: '1px 5px',
+                                borderRadius: '999px',
+                                background: 'rgba(0, 240, 255, 0.16)',
+                                border: '1px solid #00f0ff',
+                                color: '#00f0ff',
+                                whiteSpace: 'nowrap',
+                                flexShrink: 0
+                              }}
+                            >
+                              📡 CAUTION
+                            </span>
+                          )}
+                        </div>
                         <div style={{ display: 'flex', gap: '6px', fontSize: '0.7rem', color: 'rgba(255,255,255,0.7)' }}>
                           <span>⚡ {p.energyTokens} ET</span>
                           <span>💎 {p.crystals}/3</span>
@@ -3070,6 +3101,7 @@ export default function BattleArena({
                 {/* Reserve Energy Recovery Button & Section */}
                 <button
                   className="btn-play-card-cta"
+                  disabled={isCautionPlayersTurn}
                   onClick={() => setIsReserveModalOpen(true)}
                   style={{
                     padding: '12px 10px',
