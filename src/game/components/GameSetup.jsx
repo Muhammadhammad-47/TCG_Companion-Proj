@@ -18,6 +18,8 @@ export default function GameSetup({ onStartGame, onBack }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [setupRoomCode, setSetupRoomCode] = useState(null);
   const [copiedRoomCode, setCopiedRoomCode] = useState(false);
+  const [startingPlayerIndex, setStartingPlayerIndex] = useState(0);
+  const [turnDirection, setTurnDirection] = useState('clockwise');
 
   const [players, setPlayers] = useState(() =>
     charKeys.map((key, idx) => {
@@ -261,7 +263,7 @@ export default function GameSetup({ onStartGame, onBack }) {
     setPlayers(newPlayers);
     setDraggedIdx(null);
   };
-  const [startingPlayerIndex, setStartingPlayerIndex] = useState(0);
+  // Turn order state declared at top of component
   const [firstPlayerRolls, setFirstPlayerRolls] = useState(null);
   const [isRollingFirst, setIsRollingFirst] = useState(false);
   const [tieAlert, setTieAlert] = useState(null);
@@ -312,7 +314,7 @@ export default function GameSetup({ onStartGame, onBack }) {
       performRoll();
     }, 800);
   };
-  const [turnDirection, setTurnDirection] = useState('clockwise');
+  // Turn direction state declared at top of component
   const [selectedDeckProfile, setSelectedDeckProfile] = useState('Chynaman');
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
 
