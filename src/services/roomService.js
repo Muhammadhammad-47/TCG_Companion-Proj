@@ -187,44 +187,52 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
     }
 
     const gState = res.gameState;
-    if (gState.isLocked || gState.status === 'active') {
-      return { error: 'Room is locked — the match has already started.' };
-    }
-
     const existingPlayers = Array.isArray(gState.players) ? gState.players : [];
     const maxPlayers = gState.maxPlayers || 7;
-    const alreadyInRoom = existingPlayers.some(
-      p => p && typeof p === 'object' && String(p.id) === String(cautionPlayer.id)
-    );
+    const lowerName = (cautionPlayer.name || '').trim().toLowerCase();
+    const lowerChar = (cautionPlayer.characterId || '').trim().toLowerCase();
 
-    if (!alreadyInRoom && existingPlayers.length >= maxPlayers) {
+    const matchedExisting = existingPlayers.find(p => {
+      if (!p || typeof p !== 'object') return false;
+      if (String(p.id) === String(cautionPlayer.id)) return true;
+      if (lowerName && (p.name || '').trim().toLowerCase() === lowerName) return true;
+      if (lowerChar && (p.characterId || '').trim().toLowerCase() === lowerChar && !p.isCautionMode) return true;
+      return false;
+    });
+
+    if ((gState.isLocked || gState.status === 'active') && !matchedExisting) {
+      return { error: 'Room is locked — the match has already started and no matching player slot was found.' };
+    }
+
+    if (!matchedExisting && existingPlayers.length >= maxPlayers) {
       return { error: `Room is full — maximum ${maxPlayers} players reached.` };
     }
 
     const playerEntry = {
-      id: cautionPlayer.id,
-      name: cautionPlayer.name || 'Remote Player',
-      characterId: cautionPlayer.characterId || 'chynaman',
-      startingHP: cautionPlayer.startingHP || 100,
-      hp: cautionPlayer.startingHP || 100,
-      startingET: 5,
-      energyTokens: 5,
-      startingCrystals: 1,
-      crystals: 1,
-      shield: 0,
-      level: 1,
+      id: matchedExisting ? matchedExisting.id : cautionPlayer.id,
+      name: matchedExisting ? matchedExisting.name : (cautionPlayer.name || 'Remote Player'),
+      characterId: matchedExisting ? matchedExisting.characterId : (cautionPlayer.characterId || 'chynaman'),
+      startingHP: matchedExisting ? (matchedExisting.startingHP || 100) : (cautionPlayer.startingHP || 100),
+      hp: matchedExisting ? (matchedExisting.hp ?? 100) : (cautionPlayer.startingHP || 100),
+      startingET: matchedExisting ? (matchedExisting.startingET ?? 5) : 5,
+      energyTokens: matchedExisting ? (matchedExisting.energyTokens ?? 5) : 5,
+      startingCrystals: matchedExisting ? (matchedExisting.startingCrystals ?? 1) : 1,
+      crystals: matchedExisting ? (matchedExisting.crystals ?? 1) : 1,
+      shield: matchedExisting ? (matchedExisting.shield ?? 0) : 0,
+      level: matchedExisting ? (matchedExisting.level ?? 1) : 1,
       isCautionMode: true,
       isRemote: true,
       isDigital: true
     };
 
-    const updatedPlayers = alreadyInRoom
-      ? existingPlayers.map(p => (String(p.id) === String(cautionPlayer.id) ? { ...p, ...playerEntry } : p))
+    const updatedPlayers = matchedExisting
+      ? existingPlayers.map(p => (String(p.id) === String(matchedExisting.id) ? { ...p, ...playerEntry } : p))
       : [...existingPlayers, playerEntry];
 
     const updatedState = {
       ...gState,
-      players: updatedPlayers
+      players: updatedPlayers,
+      lastCautionSyncAt: Date.now()
     };
 
     const upd = await updateGameRoom(cleanCode, updatedState);

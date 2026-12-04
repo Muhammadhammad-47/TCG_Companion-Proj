@@ -220,7 +220,7 @@ export default function CautionModePage() {
       if (joinRes && joinRes.gameState) {
         setConnectedRoomCode(cleanCode);
         setRoomGameState(joinRes.gameState);
-        setLinkedRoomPlayerId(cautionPlayerPayload.id);
+        setLinkedRoomPlayerId(joinRes.player?.id || cautionPlayerPayload.id);
         setActiveSession(null);
         setIsJoined(true);
         setSyncStatus(`Live Sync Active · Room #${cleanCode}`);
@@ -303,6 +303,30 @@ export default function CautionModePage() {
     }
   }, [selectedCharacterId, roomGameState]);
 
+  // Ensure linked player is marked as Caution Mode in the room & has a 10-card Action Hand
+  useEffect(() => {
+    if (!isJoined || !connectedRoomCode || !roomGameState || linkedRoomPlayerId == null) return;
+    const rawList = Array.isArray(roomGameState.players) ? roomGameState.players : [];
+    const target = rawList.find(p => p && typeof p === 'object' && String(p.id) === String(linkedRoomPlayerId));
+    if (!target) return;
+    const needsCautionFlag = !target.isCautionMode || !target.isRemote;
+    const needsHand = !Array.isArray(target.actionCardsHand) || target.actionCardsHand.length === 0;
+    if (!needsCautionFlag && !needsHand) return;
+
+    const updatedPlayers = rawList.map(p => (
+      p && typeof p === 'object' && String(p.id) === String(linkedRoomPlayerId)
+        ? {
+            ...p,
+            isCautionMode: true,
+            isRemote: true,
+            isDigital: true,
+            actionCardsHand: needsHand ? drawRandomCards(10) : p.actionCardsHand
+          }
+        : p
+    ));
+    commitRoomStateUpdate({ ...roomGameState, players: updatedPlayers });
+  }, [isJoined, connectedRoomCode, linkedRoomPlayerId, roomGameState?.players]);
+
   const selectedChar = CHARACTERS[selectedCharacterId] || ownedCards[0] || null;
 
   // Normalize room players (handles both BattleArena object players and KontrolaArena string IDs)
@@ -330,8 +354,8 @@ export default function CautionModePage() {
   const activeTurnIdxForCheck = typeof roomGameState?.activePlayerIndex === 'number'
     ? roomGameState.activePlayerIndex
     : -1;
-  const currentTurnPlayerId = roomGameState?.turn
-    || (activeTurnIdxForCheck >= 0 && roomPlayers[activeTurnIdxForCheck] ? roomPlayers[activeTurnIdxForCheck].id : null);
+  const currentTurnPlayerId = (activeTurnIdxForCheck >= 0 && roomPlayers[activeTurnIdxForCheck] ? roomPlayers[activeTurnIdxForCheck].id : null)
+    || roomGameState?.turn;
   const isMyTurn = Boolean(
     isJoined &&
     connectedRoomCode &&

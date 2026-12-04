@@ -740,6 +740,7 @@ export default function BattleArena({
 
   // Initiate Combat Clash -> Opens DiceRollerModal
   const handleInitiateCombat = ({ attacker, defender, actionCard, characterMove, amplifyBonus = 0, playerCount = 2, isBackStab = false }) => {
+    if (isCautionPlayersTurn) return;
     setShowCardActionModal(false);
     setShowCardZoneModal(false);
 
@@ -1255,6 +1256,7 @@ export default function BattleArena({
 
   // Instant card effect (Heal, Shield, Antidote, Poison, Amplify, VITALITY)
   const handleApplyInstantEffect = ({ type, sourcePlayerId, targetPlayerId, costET = 0, amount = 0, amplifyChoice = null, cardName = null, playedInstanceId, actionCardId = null }) => {
+    if (isCautionPlayersTurn) return;
     pushStateSnapshot();
     setShowCardActionModal(false);
     setShowCardZoneModal(false);
@@ -2003,6 +2005,7 @@ export default function BattleArena({
 
   // Discard Action Card
   const handleDiscardActionCard = (cardToDiscard) => {
+    if (isCautionPlayersTurn) return;
     soundFX.playCard();
     pushStateSnapshot();
 
@@ -2043,6 +2046,7 @@ export default function BattleArena({
 
   // Roll to extinguish Burn (Official FIRE FLAME X1 & X2 rule: Must roll doubles to extinguish)
   const handleRollExtinguishFire = () => {
+    if (isCautionPlayersTurn) return;
     if (isExtinguishRolling || hasAttemptedExtinguishThisTurn || !activePlayer) return;
     setIsExtinguishRolling(true);
     soundFX.playDiceRoll?.();
@@ -2098,6 +2102,7 @@ export default function BattleArena({
   };
 
   const handleSkipExtinguishFire = () => {
+    if (isCautionPlayersTurn) return;
     if (!activePlayer) return;
     const burnDmg = (activePlayer.burnCount || 1) * 10;
     const updatedPlayers = players.map(p => {
@@ -2127,6 +2132,7 @@ export default function BattleArena({
 
   // End Turn
   const handleEndTurn = () => {
+    if (isCautionPlayersTurn) return;
     soundFX.playMenuHover();
     pushStateSnapshot();
 
@@ -3037,7 +3043,7 @@ export default function BattleArena({
                   <span>DISCARD CARD</span>
                 </button>
 
-                {!activePlayer.claimedTurnET && (
+                {!activePlayer.claimedTurnET && !isCautionPlayersTurn && (
                   <button
                     className="btn-play-card-cta"
                     onClick={() => {
@@ -3061,6 +3067,7 @@ export default function BattleArena({
                 {/* Reserve Energy Recovery Button & Section */}
                 <button
                   className="btn-play-card-cta"
+                  disabled={isCautionPlayersTurn}
                   onClick={() => setIsReserveModalOpen(true)}
                   style={{
                     padding: '12px 10px',
@@ -3650,7 +3657,7 @@ export default function BattleArena({
         />
 
         {/* BURN EXTINGUISH PROMPT MODAL (Official FIRE FLAME X1 & X2 rule) */}
-        {activePlayer && activePlayer.burnCount > 0 && !activePlayer.isDefeated && !hasAttemptedExtinguishThisTurn && !gameState?.winner && (
+        {activePlayer && activePlayer.burnCount > 0 && !activePlayer.isDefeated && !hasAttemptedExtinguishThisTurn && !isCautionPlayersTurn && !gameState?.winner && (
           <div style={{
             position: 'fixed',
             inset: 0,
