@@ -223,9 +223,10 @@ export default function CautionModePage() {
 
       const joinRes = await joinGameRoomAsCaution(cleanCode, cautionPlayerPayload);
       if (joinRes && joinRes.gameState) {
+        lastLocalCautionActionAtRef.current = joinRes.gameState?.lastCautionSyncAt || Date.now();
         setConnectedRoomCode(cleanCode);
         setRoomGameState(joinRes.gameState);
-        setLinkedRoomPlayerId(resolveMatchedPlayerId(joinRes.gameState, selectedCharObj?.id) || cautionPlayerPayload.id);
+        setLinkedRoomPlayerId(joinRes.player?.id || resolveMatchedPlayerId(joinRes.gameState, selectedCharObj?.id) || cautionPlayerPayload.id);
         setActiveSession(null);
         setIsJoined(true);
         setSyncStatus(`Live Sync Active · Room #${cleanCode}`);
@@ -270,6 +271,13 @@ export default function CautionModePage() {
       if (incomingState.lastCautionSyncAt && incomingState.lastCautionSyncAt < lastLocalCautionActionAtRef.current) {
         return;
       }
+      if (linkedRoomPlayerId && Array.isArray(incomingState.players)) {
+        const hasSelf = incomingState.players.some(p => {
+          const pId = p && typeof p === 'object' ? p.id : p;
+          return String(pId) === String(linkedRoomPlayerId);
+        });
+        if (!hasSelf) return;
+      }
       setRoomGameState(incomingState);
     };
 
@@ -291,7 +299,7 @@ export default function CautionModePage() {
       unsub?.();
       clearInterval(pollInterval);
     };
-  }, [isJoined, connectedRoomCode]);
+  }, [isJoined, connectedRoomCode, linkedRoomPlayerId]);
 
   useEffect(() => {
     if (!isJoined || !activeSession?.id) return;

@@ -141,7 +141,7 @@ export function subscribeToGameRoom(roomCode, onUpdate) {
 
   try {
     const channel = supabase
-      .channel(`caution_room_${cleanCode}`)
+      .channel(`caution_room_${cleanCode}_${Math.random().toString(36).slice(2, 7)}`)
       .on(
         'postgres_changes',
         {

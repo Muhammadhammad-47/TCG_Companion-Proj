@@ -297,15 +297,26 @@ export default function BattleArena({
     if (!roomCode) return;
 
     const applyRemoteCautionState = (remoteState) => {
-      if (!remoteState || !remoteState.lastCautionSyncAt) return;
-      if (remoteState.lastCautionSyncAt > lastCautionSyncAtRef.current) {
-        lastCautionSyncAtRef.current = remoteState.lastCautionSyncAt;
-        skipNextRoomPushRef.current = true;
-        setGameState(remoteState);
-      }
+      if (!remoteState) return;
+      setGameState((prev) => {
+        const prevPlayers = prev?.players || [];
+        const remoteHasNewCaution = Array.isArray(remoteState.players) && remoteState.players.some(rp => (
+          rp && (rp.isCautionMode || rp.isRemote) && !prevPlayers.some(lp => String(lp.id) === String(rp.id) && (lp.isCautionMode || lp.isRemote))
+        ));
+        if (!remoteState.lastCautionSyncAt && !remoteHasNewCaution) return prev;
+        if ((remoteState.lastCautionSyncAt || 0) > lastCautionSyncAtRef.current || remoteHasNewCaution) {
+          lastCautionSyncAtRef.current = Math.max(lastCautionSyncAtRef.current, remoteState.lastCautionSyncAt || Date.now());
+          skipNextRoomPushRef.current = true;
+          return remoteState;
+        }
+        return prev;
+      });
     };
 
     const unsub = subscribeToGameRoom(roomCode, applyRemoteCautionState);
+    fetchGameRoom(roomCode).then(res => {
+      if (res?.gameState) applyRemoteCautionState(res.gameState);
+    }).catch(() => {});
     const poll = setInterval(async () => {
       try {
         const res = await fetchGameRoom(roomCode);
