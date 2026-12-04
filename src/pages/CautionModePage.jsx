@@ -16,7 +16,8 @@ import {
   Trophy,
   Shield,
   Swords,
-  SkipForward
+  SkipForward,
+  Dices
 } from 'lucide-react';
 import './CautionModePage.css';
 import { CHARACTERS, getAssetUrl } from '../game/data/characters';
@@ -69,9 +70,12 @@ export default function CautionModePage() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState('');
   const [showCardActionModal, setShowCardActionModal] = useState(false);
+  const [showDiscardModal, setShowDiscardModal] = useState(false);
+  const [selectedTargetId, setSelectedTargetId] = useState(null);
   const [activeDiceCombatData, setActiveDiceCombatData] = useState(null);
   const [turnError, setTurnError] = useState(null);
   const lastLocalCautionActionAtRef = useRef(0);
+  const registeredCautionRoomRef = useRef(null);
 
   // --------------------------------------------------------------------------
   // 1. INITIAL LOAD & SYSTEM PURCHASE VERIFICATION
@@ -220,7 +224,7 @@ export default function CautionModePage() {
       if (joinRes && joinRes.gameState) {
         setConnectedRoomCode(cleanCode);
         setRoomGameState(joinRes.gameState);
-        setLinkedRoomPlayerId(joinRes.player?.id || cautionPlayerPayload.id);
+        setLinkedRoomPlayerId(resolveMatchedPlayerId(joinRes.gameState, selectedCharObj?.id) || cautionPlayerPayload.id);
         setActiveSession(null);
         setIsJoined(true);
         setSyncStatus(`Live Sync Active · Room #${cleanCode}`);
@@ -303,30 +307,6 @@ export default function CautionModePage() {
     }
   }, [selectedCharacterId, roomGameState]);
 
-  // Ensure linked player is marked as Caution Mode in the room & has a 10-card Action Hand
-  useEffect(() => {
-    if (!isJoined || !connectedRoomCode || !roomGameState || linkedRoomPlayerId == null) return;
-    const rawList = Array.isArray(roomGameState.players) ? roomGameState.players : [];
-    const target = rawList.find(p => p && typeof p === 'object' && String(p.id) === String(linkedRoomPlayerId));
-    if (!target) return;
-    const needsCautionFlag = !target.isCautionMode || !target.isRemote;
-    const needsHand = !Array.isArray(target.actionCardsHand) || target.actionCardsHand.length === 0;
-    if (!needsCautionFlag && !needsHand) return;
-
-    const updatedPlayers = rawList.map(p => (
-      p && typeof p === 'object' && String(p.id) === String(linkedRoomPlayerId)
-        ? {
-            ...p,
-            isCautionMode: true,
-            isRemote: true,
-            isDigital: true,
-            actionCardsHand: needsHand ? drawRandomCards(10) : p.actionCardsHand
-          }
-        : p
-    ));
-    commitRoomStateUpdate({ ...roomGameState, players: updatedPlayers });
-  }, [isJoined, connectedRoomCode, linkedRoomPlayerId, roomGameState?.players]);
-
   const selectedChar = CHARACTERS[selectedCharacterId] || ownedCards[0] || null;
 
   // Normalize room players (handles both BattleArena object players and KontrolaArena string IDs)
@@ -345,6 +325,28 @@ export default function CautionModePage() {
     };
   });
   const matchedPlayer = roomPlayers.find(p => String(p.id) === String(linkedRoomPlayerId)) || null;
+  const cautionOpponents = roomPlayers.filter(p => String(p.id) !== String(linkedRoomPlayerId) && !p.isDefeated && (p.hp ?? 100) > 0);
+  const defaultCautionTarget = cautionOpponents.find(p => String(p.id) === String(selectedTargetId)) || cautionOpponents[0] || null;
+
+  // Register this Caution Mode player in the shared room state so the Captain's screen locks during their turn
+  useEffect(() => {
+    if (!isJoined || !connectedRoomCode || !roomGameState || !linkedRoomPlayerId || !matchedPlayer) return;
+    const regKey = `${connectedRoomCode}:${linkedRoomPlayerId}`;
+    const existingIds = Array.isArray(roomGameState.cautionPlayerIds) ? roomGameState.cautionPlayerIds : [];
+    const alreadyRegistered = Boolean(matchedPlayer.isCautionMode && existingIds.includes(String(linkedRoomPlayerId)));
+    if (alreadyRegistered || registeredCautionRoomRef.current === regKey) return;
+
+    registeredCautionRoomRef.current = regKey;
+    const updatedPlayers = roomPlayers.map(p => (
+      String(p.id) === String(linkedRoomPlayerId) ? { ...p, isCautionMode: true } : p
+    ));
+    const nextCautionIds = Array.from(new Set([...existingIds.map(String), String(linkedRoomPlayerId)]));
+    commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      cautionPlayerIds: nextCautionIds
+    });
+  }, [isJoined, connectedRoomCode, roomGameState, linkedRoomPlayerId, matchedPlayer]);
   const liveHP = matchedPlayer ? (matchedPlayer.hp ?? 0) : playerHP;
   const liveET = matchedPlayer ? (matchedPlayer.energyTokens ?? 0) : 5;
   const liveShield = matchedPlayer ? (matchedPlayer.shield ?? 0) : 0;
@@ -354,8 +356,8 @@ export default function CautionModePage() {
   const activeTurnIdxForCheck = typeof roomGameState?.activePlayerIndex === 'number'
     ? roomGameState.activePlayerIndex
     : -1;
-  const currentTurnPlayerId = (activeTurnIdxForCheck >= 0 && roomPlayers[activeTurnIdxForCheck] ? roomPlayers[activeTurnIdxForCheck].id : null)
-    || roomGameState?.turn;
+  const currentTurnPlayerId = roomGameState?.turn
+    || (activeTurnIdxForCheck >= 0 && roomPlayers[activeTurnIdxForCheck] ? roomPlayers[activeTurnIdxForCheck].id : null);
   const isMyTurn = Boolean(
     isJoined &&
     connectedRoomCode &&
@@ -1002,22 +1004,22 @@ export default function CautionModePage() {
                 </div>
               </div>
 
-              {/* YOUR TURN CONTROLS — Caution Mode player plays their own turn */}
+              {/* YOUR TURN CONTROLS — Same Battle Turn Screen as Captain/Score Calculator */}
               {isMyTurn && (
                 <div className="caution-panel" style={{
                   borderColor: '#39ff14',
-                  background: 'linear-gradient(135deg, rgba(57, 255, 20, 0.14) 0%, rgba(6, 11, 24, 0.95) 100%)',
-                  boxShadow: '0 0 22px rgba(57, 255, 20, 0.22)',
+                  background: 'linear-gradient(135deg, rgba(57, 255, 20, 0.14) 0%, rgba(6, 11, 24, 0.96) 100%)',
+                  boxShadow: '0 0 26px rgba(57, 255, 20, 0.25)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '10px'
+                  gap: '12px'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-                    <span style={{ color: '#39ff14', fontWeight: '900', fontSize: '0.95rem', letterSpacing: '0.8px' }}>
-                      ⚡ IT&apos;S YOUR TURN — PLAY YOUR OWN ACTION!
+                    <span style={{ color: '#39ff14', fontWeight: '900', fontSize: '0.98rem', letterSpacing: '0.8px' }}>
+                      ⚡ YOUR TURN — CAPTAIN CONTROLS LOCKED
                     </span>
                     {matchedPlayer?.turnActionCompleted && (
-                      <span style={{ fontSize: '0.76rem', color: '#FBC80D', fontWeight: '800' }}>
+                      <span style={{ fontSize: '0.78rem', color: '#FBC80D', fontWeight: '800' }}>
                         Action Done · Click End Turn ➔
                       </span>
                     )}
@@ -1029,41 +1031,136 @@ export default function CautionModePage() {
                     </div>
                   )}
 
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {!matchedPlayer?.claimedTurnET && (
-                      <button
-                        className="caution-secondary-btn"
-                        onClick={handleCautionClaimET}
-                        style={{ borderColor: '#FBC80D', color: '#FBC80D', flex: '1 1 120px' }}
-                      >
-                        <Zap size={15} />
-                        <span>CLAIM +1 ET</span>
-                      </button>
-                    )}
+                  {/* Target Selector */}
+                  {cautionOpponents.length > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.72)', fontWeight: 'bold' }}>TARGET:</span>
+                      {cautionOpponents.map(opp => {
+                        const isSel = defaultCautionTarget && String(defaultCautionTarget.id) === String(opp.id);
+                        return (
+                          <button
+                            key={opp.id}
+                            onClick={() => setSelectedTargetId(opp.id)}
+                            style={{
+                              padding: '5px 10px',
+                              borderRadius: '8px',
+                              border: isSel ? '1.5px solid #ff4d6d' : '1px solid rgba(255,255,255,0.2)',
+                              background: isSel ? 'rgba(255, 77, 109, 0.22)' : 'rgba(0,0,0,0.35)',
+                              color: isSel ? '#ff8fa3' : '#fff',
+                              fontSize: '0.78rem',
+                              fontWeight: 'bold',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            🎯 {opp.name} ({opp.hp ?? 100} HP)
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
+                  {/* Quick Character Moves (same as Captain Arena Card) */}
+                  {selectedChar?.moves?.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {selectedChar.moves.slice(0, 2).map(move => (
+                        <button
+                          key={move.id}
+                          disabled={Boolean(matchedPlayer?.turnActionCompleted) || !defaultCautionTarget}
+                          onClick={() => handleCautionInitiateCombat({
+                            attacker: matchedPlayer,
+                            defender: defaultCautionTarget,
+                            actionCard: { id: 'atk_basic', name: 'Attack', costET: 0 },
+                            characterMove: move
+                          })}
+                          style={{
+                            background: 'rgba(255, 255, 255, 0.09)',
+                            border: '1px solid rgba(255, 255, 255, 0.22)',
+                            borderRadius: '8px',
+                            color: '#fff',
+                            padding: '8px 12px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            cursor: (matchedPlayer?.turnActionCompleted || !defaultCautionTarget) ? 'not-allowed' : 'pointer',
+                            opacity: (matchedPlayer?.turnActionCompleted || !defaultCautionTarget) ? 0.45 : 1
+                          }}
+                        >
+                          <span style={{ fontWeight: 'bold', fontSize: '0.84rem' }}>⚔️ {move.name}</span>
+                          <span style={{ fontSize: '0.78rem', color: '#FBC80D', fontWeight: 'bold' }}>
+                            {move.type === 'dice_mult' ? `🎲 × ${move.multiplier}` : `${move.baseAP} AP`} ({move.costET} ET)
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 4-Button Combat Action Deck (matching Captain BattleArena) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '8px' }}>
                     <button
                       className="caution-cta-btn"
                       disabled={Boolean(matchedPlayer?.turnActionCompleted)}
                       onClick={() => setShowCardActionModal(true)}
-                      style={{ flex: '2 1 160px' }}
                     >
-                      <Swords size={16} />
+                      <Swords size={15} />
                       <span>PLAY ACTION CARD</span>
                     </button>
 
                     <button
                       className="caution-secondary-btn"
-                      onClick={handleCautionEndTurn}
+                      disabled={Boolean(matchedPlayer?.turnActionCompleted) || !defaultCautionTarget}
+                      onClick={() => handleCautionInitiateCombat({
+                        attacker: matchedPlayer,
+                        defender: defaultCautionTarget,
+                        actionCard: { id: 'atk_basic', name: 'Attack', costET: 0 },
+                        characterMove: selectedChar?.moves?.[0] || { name: 'Basic Attack', baseAP: 25, type: 'flat' }
+                      })}
                       style={{
-                        flex: '1 1 130px',
-                        borderColor: matchedPlayer?.turnActionCompleted ? '#39ff14' : 'rgba(255,255,255,0.28)',
-                        color: matchedPlayer?.turnActionCompleted ? '#39ff14' : '#ffffff'
+                        borderColor: '#ff4d6d',
+                        color: '#fff',
+                        background: 'linear-gradient(90deg, rgba(255,0,85,0.45), rgba(255,85,0,0.45))',
+                        opacity: (matchedPlayer?.turnActionCompleted || !defaultCautionTarget) ? 0.45 : 1
                       }}
                     >
-                      <SkipForward size={15} />
-                      <span>END TURN</span>
+                      <Dices size={15} />
+                      <span>ROLL COMBAT DICE</span>
                     </button>
+
+                    <button
+                      className="caution-secondary-btn"
+                      disabled={Boolean(matchedPlayer?.turnActionCompleted)}
+                      onClick={() => setShowDiscardModal(true)}
+                      style={{ opacity: matchedPlayer?.turnActionCompleted ? 0.45 : 1 }}
+                    >
+                      <span>🗑️ DISCARD CARD</span>
+                    </button>
+
+                    {!matchedPlayer?.claimedTurnET && (
+                      <button
+                        className="caution-secondary-btn"
+                        onClick={handleCautionClaimET}
+                        style={{ borderColor: '#FBC80D', color: '#FBC80D' }}
+                      >
+                        <Zap size={15} />
+                        <span>CLAIM +1 ET</span>
+                      </button>
+                    )}
                   </div>
+
+                  <button
+                    className="caution-secondary-btn"
+                    onClick={handleCautionEndTurn}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      borderColor: matchedPlayer?.turnActionCompleted ? '#39ff14' : 'rgba(255,255,255,0.28)',
+                      background: matchedPlayer?.turnActionCompleted ? 'rgba(57, 255, 20, 0.2)' : 'rgba(255,255,255,0.06)',
+                      color: matchedPlayer?.turnActionCompleted ? '#39ff14' : '#ffffff',
+                      fontWeight: '900'
+                    }}
+                  >
+                    <SkipForward size={16} />
+                    <span>END TURN ({matchedPlayer?.name})</span>
+                  </button>
                 </div>
               )}
 
@@ -1275,6 +1372,73 @@ export default function CautionModePage() {
           </div>
         )}
       </main>
+
+      {showDiscardModal && matchedPlayer && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(4, 7, 20, 0.88)',
+          backdropFilter: 'blur(10px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 99999,
+          padding: '16px'
+        }} onClick={() => setShowDiscardModal(false)}>
+          <div style={{
+            background: '#0d152b',
+            border: '1.5px solid #00f0ff',
+            borderRadius: '16px',
+            maxWidth: '480px',
+            width: '100%',
+            padding: '20px',
+            color: '#fff'
+          }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 10px 0', color: '#FBC80D' }}>🗑️ Discard 1 Card &amp; Draw Replacement</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
+              {(matchedPlayer.actionCardsHand || []).map((card, idx) => (
+                <button
+                  key={card?.instanceId || `${card?.id || idx}`}
+                  onClick={() => {
+                    setShowDiscardModal(false);
+                    handleCautionDiscardCard(card);
+                  }}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    background: 'rgba(255,255,255,0.06)',
+                    color: '#fff',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    fontWeight: 'bold'
+                  }}
+                >
+                  {card?.name || 'Action Card'}
+                </button>
+              ))}
+              {(matchedPlayer.actionCardsHand || []).length === 0 && (
+                <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.85rem' }}>No cards in hand to discard.</div>
+              )}
+            </div>
+            <button
+              onClick={() => setShowDiscardModal(false)}
+              style={{
+                marginTop: '12px',
+                width: '100%',
+                padding: '10px',
+                borderRadius: '10px',
+                border: '1px solid rgba(255,255,255,0.25)',
+                background: 'transparent',
+                color: '#fff',
+                cursor: 'pointer'
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {showCardActionModal && matchedPlayer && (
         <CardActionModal

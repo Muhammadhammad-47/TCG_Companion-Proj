@@ -190,7 +190,11 @@ export default function BattleArena({
   const players = gameState?.players || [];
   const activeIdx = gameState?.activePlayerIndex || 0;
   const activePlayer = players[activeIdx] || players[0] || { name: 'Player 1', characterId: 'chynaman', hp: 100, energyTokens: 5, crystals: 1, poisonCards: 0 };
-  const isCautionPlayersTurn = Boolean(activePlayer?.isCautionMode || activePlayer?.isRemote);
+  const isCautionPlayersTurn = Boolean(
+    activePlayer?.isCautionMode ||
+    activePlayer?.isRemote ||
+    (gameState?.cautionPlayerIds || []).includes(String(activePlayer?.id))
+  );
   const isZombie = activePlayer?.isZombie;
   const activeChar = isZombie ? ZOMBIE_PROFILE : (CHARACTERS[activePlayer?.characterId] || CHARACTERS.chynaman);
   const turnNum = gameState?.turnNumber || 1;
@@ -2005,7 +2009,6 @@ export default function BattleArena({
 
   // Discard Action Card
   const handleDiscardActionCard = (cardToDiscard) => {
-    if (isCautionPlayersTurn) return;
     soundFX.playCard();
     pushStateSnapshot();
 
@@ -2046,7 +2049,6 @@ export default function BattleArena({
 
   // Roll to extinguish Burn (Official FIRE FLAME X1 & X2 rule: Must roll doubles to extinguish)
   const handleRollExtinguishFire = () => {
-    if (isCautionPlayersTurn) return;
     if (isExtinguishRolling || hasAttemptedExtinguishThisTurn || !activePlayer) return;
     setIsExtinguishRolling(true);
     soundFX.playDiceRoll?.();
@@ -2102,7 +2104,6 @@ export default function BattleArena({
   };
 
   const handleSkipExtinguishFire = () => {
-    if (isCautionPlayersTurn) return;
     if (!activePlayer) return;
     const burnDmg = (activePlayer.burnCount || 1) * 10;
     const updatedPlayers = players.map(p => {
@@ -2402,7 +2403,7 @@ export default function BattleArena({
             <button
               className="btn-hud-undo"
               onClick={handleUndo}
-              disabled={!historyStack.length}
+              disabled={!historyStack.length || isCautionPlayersTurn}
               title="Undo last action"
             >
               <Undo2 size={16} />
@@ -2422,7 +2423,7 @@ export default function BattleArena({
         {/* 3-Column Arena Stage Layout */}
         <div className="arena-stage-grid">
           {/* Left Column: Scoreboard & Player Standings */}
-          <aside className="arena-col-left">
+          <aside className="arena-col-left" style={{ pointerEvents: isCautionPlayersTurn ? 'none' : 'auto', opacity: isCautionPlayersTurn ? 0.65 : 1 }}>
             <div className="arena-panel scoreboard-panel">
               <div className="panel-title-bar">
                 <span className="panel-kicker">PLAYERS SCOREBOARD</span>
@@ -2602,7 +2603,7 @@ export default function BattleArena({
           </aside>
 
           {/* Center Column: Combat Orbit & Full-Art Hero Card */}
-          <main className="arena-col-center" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'center', height: '100%' }}>
+          <main className="arena-col-center" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'center', height: '100%', pointerEvents: isCautionPlayersTurn ? 'none' : 'auto', opacity: isCautionPlayersTurn ? 0.5 : 1 }}>
             <div className="combat-orbit-stage" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', width: '100%', height: '100%', paddingBottom: '4px' }}>
               {/* Perfect Round Turn Orbit Circle (Grand, Responsive & Balanced) */}
               <div
@@ -2927,6 +2928,7 @@ export default function BattleArena({
                     {activeChar.moves?.slice(0, 2).map(move => (
                       <button
                         key={move.id}
+                        disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
                         onClick={() => handleInitiateCombat({
                           attacker: activePlayer,
                           defender: defaultTarget,
@@ -2942,7 +2944,8 @@ export default function BattleArena({
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          cursor: 'pointer',
+                          cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer',
+                          opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.45 : 1,
                           backdropFilter: 'blur(4px)',
                           transition: 'all 0.2s ease'
                         }}
@@ -3067,7 +3070,6 @@ export default function BattleArena({
                 {/* Reserve Energy Recovery Button & Section */}
                 <button
                   className="btn-play-card-cta"
-                  disabled={isCautionPlayersTurn}
                   onClick={() => setIsReserveModalOpen(true)}
                   style={{
                     padding: '12px 10px',
@@ -3657,7 +3659,7 @@ export default function BattleArena({
         />
 
         {/* BURN EXTINGUISH PROMPT MODAL (Official FIRE FLAME X1 & X2 rule) */}
-        {activePlayer && activePlayer.burnCount > 0 && !activePlayer.isDefeated && !hasAttemptedExtinguishThisTurn && !isCautionPlayersTurn && !gameState?.winner && (
+        {activePlayer && activePlayer.burnCount > 0 && !activePlayer.isDefeated && !hasAttemptedExtinguishThisTurn && !gameState?.winner && (
           <div style={{
             position: 'fixed',
             inset: 0,
