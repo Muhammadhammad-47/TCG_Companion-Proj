@@ -183,29 +183,28 @@ export default function CautionModePage() {
   const resolveMatchedPlayerId = (gState, charId) => {
     const rawList = gState?.players || [];
     if (rawList.length === 0) return null;
-    const playersList = rawList.map(p => (
+    const playersList = rawList.map((p, idx) => (
       p && typeof p === 'object'
-        ? p
+        ? { ...p, _idx: idx }
         : {
             id: p,
+            _idx: idx,
             characterId: gState?.characterStates?.[p]?.id || gState?.characterStates?.[p]?.characterId,
             name: gState?.playerNames?.[p] || gState?.characterStates?.[p]?.name || String(p)
           }
     ));
-    const byCautionFlag = playersList.find(p => p.isCautionMode || p.isRemote);
-    if (byCautionFlag && (
-      (byCautionFlag.characterId || byCautionFlag.id)?.toLowerCase() === (charId || '').toLowerCase() ||
-      ((userProfile?.username || userProfile?.display_name || '').toLowerCase() && (byCautionFlag.name || '').toLowerCase() === (userProfile?.username || userProfile?.display_name || '').toLowerCase())
-    )) {
-      return byCautionFlag.id;
-    }
+    const nonCaptainCaution = playersList.filter(p => !p.isCaptain && (p.isCautionMode || p.isRemote));
     const uName = (userProfile?.username || userProfile?.display_name || '').toLowerCase();
     if (uName) {
-      const byName = playersList.find(p => (p.name || '').toLowerCase() === uName);
+      const byCautionName = nonCaptainCaution.find(p => (p.name || '').toLowerCase() === uName);
+      if (byCautionName) return byCautionName.id;
+    }
+    const byCautionChar = nonCaptainCaution.find(p => (p.characterId || p.id)?.toLowerCase() === (charId || '').toLowerCase());
+    if (byCautionChar) return byCautionChar.id;
+    if (uName) {
+      const byName = playersList.find(p => !p.isCaptain && (p._idx !== 0 || p.isCautionMode) && (p.name || '').toLowerCase() === uName);
       if (byName) return byName.id;
     }
-    const byChar = playersList.find(p => (p.characterId || p.id)?.toLowerCase() === (charId || '').toLowerCase());
-    if (byChar) return byChar.id;
     return null;
   };
 
@@ -330,14 +329,24 @@ export default function CautionModePage() {
   // Normalize room players (handles both BattleArena object players and KontrolaArena string IDs)
   const rawPlayers = Array.isArray(roomGameState?.players) ? roomGameState.players : [];
   const roomPlayers = rawPlayers.map((p) => {
-    if (p && typeof p === 'object') return p;
+    if (p && typeof p === 'object') {
+      const charDef = CHARACTERS[p.characterId] || {};
+      return {
+        ...p,
+        hp: p.hp ?? p.startingHP ?? charDef.baseHP ?? 100,
+        maxHP: p.maxHP ?? charDef.maxHP ?? 200,
+        energyTokens: p.energyTokens ?? p.startingET ?? 5,
+        shield: p.shield ?? 0,
+        level: p.level ?? 1
+      };
+    }
     const cState = roomGameState?.characterStates?.[p] || {};
     return {
       id: p,
       name: roomGameState?.playerNames?.[p] || cState.name || String(p),
       characterId: cState.id || cState.characterId,
-      hp: cState.hp ?? 0,
-      energyTokens: cState.energyTokens ?? 0,
+      hp: cState.hp ?? 100,
+      energyTokens: cState.energyTokens ?? 5,
       shield: cState.shield ?? 0,
       level: cState.level ?? 1
     };
@@ -349,6 +358,7 @@ export default function CautionModePage() {
   // Register this Caution Mode player in the shared room state so the Captain's screen locks during their turn
   useEffect(() => {
     if (!isJoined || !connectedRoomCode || !roomGameState || !linkedRoomPlayerId || !matchedPlayer) return;
+    if (matchedPlayer.isCaptain) return;
     const regKey = `${connectedRoomCode}:${linkedRoomPlayerId}`;
     const existingIds = Array.isArray(roomGameState.cautionPlayerIds) ? roomGameState.cautionPlayerIds : [];
     const alreadyRegistered = Boolean(matchedPlayer.isCautionMode && existingIds.includes(String(linkedRoomPlayerId)));
@@ -380,6 +390,7 @@ export default function CautionModePage() {
     isJoined &&
     connectedRoomCode &&
     roomGameState &&
+    roomGameState.status !== 'setup' &&
     currentTurnPlayerId != null &&
     linkedRoomPlayerId != null &&
     String(currentTurnPlayerId) === String(linkedRoomPlayerId) &&
@@ -399,10 +410,11 @@ export default function CautionModePage() {
     if (!connectedRoomCode || !nextState) return;
     const now = Date.now();
     lastLocalCautionActionAtRef.current = now;
+    const isSetupPhase = nextState.status === 'setup';
     const stampedState = {
       ...nextState,
-      status: 'active',
-      isLocked: true,
+      status: isSetupPhase ? 'setup' : 'active',
+      isLocked: isSetupPhase ? false : true,
       lastCautionSyncAt: now
     };
     setRoomGameState(stampedState);
@@ -1286,7 +1298,7 @@ export default function CautionModePage() {
                   : -1;
                 const activeTurnId = roomGameState?.turn
                   || (activeTurnIdx >= 0 && roomPlayers[activeTurnIdx] ? roomPlayers[activeTurnIdx].id : null);
-                const activeTurnPlayer = roomPlayers.find(p => String(p.id) === String(activeTurnId)) || null;
+                const activeTurnPlayer = roomPlayers.find(p => String(p.id) === String(activeTurnId)) || roomPlayers[0] || null;
                 const turnNum = roomGameState?.turnNumber;
                 const roundNum = roomGameState?.roundNumber;
                 const dirLabel = roomGameState?.direction === 'counter-clockwise' || roomGameState?.turnDirection === 'counter'

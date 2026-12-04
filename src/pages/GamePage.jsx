@@ -142,6 +142,14 @@ export default function GamePage() {
 
     hasLoggedWinnerRef.current = false;
     const initialState = createInitialGameState(players);
+    initialState.players = (initialState.players || []).map((p, idx) => ({
+      ...p,
+      isCaptain: idx === 0 && !p.isCautionMode && !p.isRemote ? true : Boolean(p.isCaptain)
+    }));
+    initialState.cautionPlayerIds = initialState.players
+      .filter(p => p && (p.isCautionMode || p.isRemote))
+      .map(p => String(p.id));
+    initialState.turn = initialState.players[initialState.activePlayerIndex || 0]?.id || initialState.players[0]?.id;
     initialState.direction = direction;
     initialState.turnDuration = turnTimerDuration;
     initialState.status = 'active';

@@ -68,11 +68,23 @@ export default function GameSetup({ onStartGame, onBack }) {
     let mounted = true;
     const initSetupRoom = async () => {
       try {
+        const hydratedSetupPlayers = players.map((p, idx) => ({
+          ...p,
+          hp: p.hp ?? p.startingHP ?? CHARACTERS[p.characterId]?.baseHP ?? 100,
+          maxHP: p.maxHP ?? CHARACTERS[p.characterId]?.maxHP ?? 200,
+          energyTokens: p.energyTokens ?? 5,
+          isCaptain: idx === 0 && !p.isCautionMode && !p.isRemote ? true : Boolean(p.isCaptain)
+        }));
         const res = await createGameRoom({
           status: 'setup',
           isLocked: false,
           maxPlayers: Object.keys(CHARACTERS).length,
-          players
+          activePlayerIndex: startingPlayerIndex || 0,
+          turn: hydratedSetupPlayers[startingPlayerIndex || 0]?.id || hydratedSetupPlayers[0]?.id,
+          turnNumber: 1,
+          roundNumber: 1,
+          direction: turnDirection,
+          players: hydratedSetupPlayers
         });
         if (mounted && res?.roomCode) {
           setSetupRoomCode(res.roomCode);
@@ -123,15 +135,31 @@ export default function GameSetup({ onStartGame, onBack }) {
   useEffect(() => {
     if (!setupRoomCode) return;
     const timer = setTimeout(() => {
+      const hydratedSetupPlayers = players.map((p, idx) => ({
+        ...p,
+        hp: p.hp ?? p.startingHP ?? CHARACTERS[p.characterId]?.baseHP ?? 100,
+        maxHP: p.maxHP ?? CHARACTERS[p.characterId]?.maxHP ?? 200,
+        energyTokens: p.energyTokens ?? 5,
+        isCaptain: idx === 0 && !p.isCautionMode && !p.isRemote ? true : Boolean(p.isCaptain)
+      }));
+      const cautionIds = hydratedSetupPlayers
+        .filter(p => p && (p.isCautionMode || p.isRemote))
+        .map(p => String(p.id));
       updateGameRoom(setupRoomCode, {
         status: 'setup',
         isLocked: false,
         maxPlayers: Object.keys(CHARACTERS).length,
-        players
+        activePlayerIndex: startingPlayerIndex || 0,
+        turn: hydratedSetupPlayers[startingPlayerIndex || 0]?.id || hydratedSetupPlayers[0]?.id,
+        turnNumber: 1,
+        roundNumber: 1,
+        direction: turnDirection,
+        cautionPlayerIds: cautionIds,
+        players: hydratedSetupPlayers
       }).catch(() => {});
     }, 200);
     return () => clearTimeout(timer);
-  }, [setupRoomCode, players]);
+  }, [setupRoomCode, players, startingPlayerIndex, turnDirection]);
 
   // Handle uploading user's own Avatar character
   const handleUploadCustomAvatar = (e, playerIdx = 0) => {

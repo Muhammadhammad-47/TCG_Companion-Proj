@@ -303,9 +303,46 @@ export default function BattleArena({
       if (!remoteState) return;
       setGameState((prev) => {
         const prevPlayers = prev?.players || [];
-        const remoteHasNewCaution = Array.isArray(remoteState.players) && remoteState.players.some(rp => (
-          rp && (rp.isCautionMode || rp.isRemote) && !prevPlayers.some(lp => String(lp.id) === String(rp.id) && (lp.isCautionMode || lp.isRemote))
-        ));
+        const newCautionPlayers = Array.isArray(remoteState.players)
+          ? remoteState.players.filter(rp => (
+              rp && (rp.isCautionMode || rp.isRemote) && !prevPlayers.some(lp => String(lp.id) === String(rp.id))
+            ))
+          : [];
+        const remoteHasNewCaution = newCautionPlayers.length > 0;
+
+        // Never overwrite an active BattleArena match with a pre-game 'setup' snapshot
+        if (remoteState.status === 'setup' && prev?.status === 'active') {
+          if (!remoteHasNewCaution) return prev;
+          const hydratedAdditions = newCautionPlayers.map(rp => {
+            const cDef = CHARACTERS[rp.characterId] || CHARACTERS.chynaman;
+            return {
+              ...rp,
+              hp: rp.hp ?? rp.startingHP ?? cDef.baseHP ?? 100,
+              maxHP: rp.maxHP ?? cDef.maxHP ?? 200,
+              energyTokens: rp.energyTokens ?? 5,
+              crystals: rp.crystals ?? 1,
+              shield: rp.shield ?? 0,
+              level: rp.level ?? 1,
+              poisonCards: rp.poisonCards ?? 0,
+              burnCount: rp.burnCount ?? 0,
+              actionCardsHand: Array.isArray(rp.actionCardsHand) && rp.actionCardsHand.length > 0 ? rp.actionCardsHand : drawRandomCards(10),
+              isCautionMode: true,
+              isRemote: true
+            };
+          });
+          const nextCautionIds = Array.from(new Set([
+            ...(prev.cautionPlayerIds || []).map(String),
+            ...hydratedAdditions.map(p => String(p.id))
+          ]));
+          lastCautionSyncAtRef.current = Math.max(lastCautionSyncAtRef.current, remoteState.lastCautionSyncAt || Date.now());
+          skipNextRoomPushRef.current = true;
+          return {
+            ...prev,
+            players: [...prevPlayers, ...hydratedAdditions],
+            cautionPlayerIds: nextCautionIds
+          };
+        }
+
         if (!remoteState.lastCautionSyncAt && !remoteHasNewCaution) return prev;
         if ((remoteState.lastCautionSyncAt || 0) > lastCautionSyncAtRef.current || remoteHasNewCaution) {
           lastCautionSyncAtRef.current = Math.max(lastCautionSyncAtRef.current, remoteState.lastCautionSyncAt || Date.now());
