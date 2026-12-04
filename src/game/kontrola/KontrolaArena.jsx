@@ -493,6 +493,7 @@ export default function KontrolaArena() {
   const [isReserveQRScannerOpen, setIsReserveQRScannerOpen] = useState(false);
   const [isCharacterQRScannerOpen, setIsCharacterQRScannerOpen] = useState(false);
   const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
+  const [dismissedFateNoticeTs, setDismissedFateNoticeTs] = useState(null);
 
   // Synchronized Combat Clash & Dice
   const [activeCombat, setActiveCombat] = useState(null);
@@ -1301,6 +1302,10 @@ export default function KontrolaArena() {
             setPendingRevivePrompt(null);
             setActiveCombat(null);
             setWinner(newState.winner);
+            if (matchIdRef.current && playerIdRef.current) {
+              sessionService.clearSession(matchIdRef.current, playerIdRef.current);
+            }
+            try { localStorage.removeItem('kontrola_current_match'); } catch (e) { }
           } else {
             setWinner(null);
           }
@@ -1915,21 +1920,24 @@ export default function KontrolaArena() {
         }
       }
 
+      const finalWinner = defaultWinner || currentGS.winner;
       const updatedState = {
         ...currentGS,
-        status: updatedStatus,
+        status: finalWinner ? 'finished' : updatedStatus,
         rollOffs: updatedRollOffs,
         host: isLeaverHost ? remainingPlayers[0] : currentGS.host,
         players: remainingPlayers,
         turn: updatedTurn,
         logs: [
-          `?? ${leaverName} has left the match.${isLeaverHost ? ` New host is ${currentGS.playerNames?.[remainingPlayers[0]] || 'Player'}.` : ''
+          `🚪 ${leaverName} has left the match.${isLeaverHost ? ` New host is ${currentGS.playerNames?.[remainingPlayers[0]] || 'Player'}.` : ''
           }`,
           ...(currentGS.logs || [])
         ],
-        winner: defaultWinner || currentGS.winner
+        winner: finalWinner
       };
 
+      pendingStateRef.current = updatedState;
+      gameStateRef.current = updatedState;
       if (isHostRef.current || (isLeaverHost && remainingPlayers[0] === playerIdRef.current)) {
         broadcastState(matchIdRef.current, updatedState);
       }
@@ -2498,6 +2506,7 @@ export default function KontrolaArena() {
 
         const nextState = {
           ...currentState,
+          status: matchWinner ? 'finished' : currentState.status,
           characterStates: updatedCharStates,
           fateDeck: nextFateDeck,
           fateHands: nextFateHands,
@@ -2551,6 +2560,7 @@ export default function KontrolaArena() {
 
         const nextState = {
           ...currentState,
+          status: matchWinner ? 'finished' : currentState.status,
           characterStates: updatedCharStates,
           turn: nextTurn,
           winner: matchWinner,
@@ -3202,6 +3212,18 @@ export default function KontrolaArena() {
 
         const actorName = nextState.playerNames?.[actorId] || nextState.characterStates?.[actorId]?.name || actorId;
         const reasonText = reason === 'doubles' ? 'rolled COMBAT DOUBLES and claimed' : 'drew';
+        const pendingFateEntry = {
+          playerId: actorId,
+          playerName: actorName,
+          card: drawnCard,
+          reason: reason || 'doubles',
+          timestamp: Date.now()
+        };
+        if (nextState.pendingFateCard && nextState.pendingFateCard.playerId !== actorId) {
+          nextState.pendingFateQueue = [...(nextState.pendingFateQueue || []), pendingFateEntry];
+        } else {
+          nextState.pendingFateCard = pendingFateEntry;
+        }
         nextState.logs = [
           `🌟 [FATE CARD] ${actorName} ${reasonText} #${drawnCard.cardNumber} (${drawnCard.title})!`,
           ...(nextState.logs || [])
@@ -3213,7 +3235,8 @@ export default function KontrolaArena() {
       }
 
       if (payload.actionType === 'PLAY_FATE_CARD') {
-        const { actorId, card, targetId, rollData } = payload;
+        const { actorId, card, targetId: rawTargetId, rollData } = payload;
+        const targetId = card?.targetRequired ? rawTargetId : null;
         const nextState = {
           ...currentState,
           characterStates: { ...(currentState.characterStates || {}) },
@@ -3227,6 +3250,11 @@ export default function KontrolaArena() {
         }
         pHand.splice(cardIndex, 1);
         nextState.fateHands[actorId] = pHand;
+        if (nextState.pendingFateCard?.playerId === actorId) {
+          const queue = [...(nextState.pendingFateQueue || [])];
+          nextState.pendingFateCard = queue.length > 0 ? queue.shift() : null;
+          nextState.pendingFateQueue = queue;
+        }
 
         const actorName = nextState.playerNames?.[actorId] || nextState.characterStates?.[actorId]?.name || actorId;
         const targetName = targetId ? (nextState.playerNames?.[targetId] || nextState.characterStates?.[targetId]?.name || targetId) : 'Opponent';
@@ -3332,9 +3360,9 @@ export default function KontrolaArena() {
           case 16:
             if (actorChar && rollData?.outcome?.includes('JACKPOT')) {
               actorChar.energyTokens = (actorChar.energyTokens || 0) + 3;
-              effectLog += ` Triple Match! +3 Energy Tokens awarded!`;
+              effectLog += ` 🎲 3-Dice Roll [${rollData?.roll || 'match'}]: TRIPLE MATCH! +3 Energy Tokens awarded!`;
             } else {
-              effectLog += ` Dice roll: ${rollData?.roll || 'complete'}.`;
+              effectLog += ` 🎲 3-Dice Roll [${rollData?.roll || 'complete'}]: No triple match (0 ET).`;
             }
             break;
           case 17:
@@ -3351,15 +3379,68 @@ export default function KontrolaArena() {
             break;
           case 24:
             if (targetChar) {
+              targetChar.preZombieHp = targetChar.hp;
+              targetChar.hp = 40;
+              targetChar.preZombieWeakness = targetChar.weakness;
+              targetChar.weakness = 'Fire, Lightning';
               targetChar.isZombie = true;
-              effectLog += ` ${targetName} converted into an Undead Zombie!`;
+              targetChar.isPermanentZombie = true;
+              effectLog += ` 🧟 ${targetName} turned into an Undead Zombie (HP set to 40 HP; normal Character Moves disabled — Zombie Attack only)!`;
             }
             break;
           case 25:
             if (actorChar) {
               actorChar.hp = 0;
+              actorChar.shield = 0;
+              actorChar.hasBasicShield = false;
+              actorChar.hasAdvanceShield = false;
+              actorChar.hasFireShield = false;
+              actorChar.immuneFire = false;
+              actorChar.extraTurns = 0;
               actorChar.isDefeated = true;
-              effectLog += ` INSTANT DEATH! ${actorName} was knocked out!`;
+              if (nextState.pendingAttackX2For === actorId) {
+                nextState.pendingAttackX2For = null;
+              }
+              const receiverHasRevive = (nextState.hands?.[actorId] || []).some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+              const otherPlayerHasRevive = (nextState.players || []).some(pId => {
+                if (pId === actorId) return false;
+                const pChar = nextState.characterStates?.[pId];
+                if (!pChar || pChar.isDefeated || (pChar.hp || 0) <= 0) return false;
+                return (nextState.hands?.[pId] || []).some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+              });
+              effectLog += ` 💀 INSTANT DEATH! ${actorName} was knocked out immediately!`;
+              if (receiverHasRevive) {
+                effectLog += ` ✨ ${actorName} holds a REVIVE Card and can revive themselves!`;
+              } else if (otherPlayerHasRevive) {
+                effectLog += ` 🤝 Only a gifted REVIVE Card from another player can bring ${actorName} back into the game!`;
+              } else {
+                effectLog += ` Only a REVIVE Card in their deck or gifted by another player can bring ${actorName} back into the game.`;
+              }
+
+              const livingAfterDeath = (nextState.players || []).filter(pId => {
+                const ch = nextState.characterStates?.[pId];
+                return ch && !ch.isDefeated && (ch.hp || 0) > 0;
+              });
+              if (livingAfterDeath.length <= 1 && !receiverHasRevive && !otherPlayerHasRevive) {
+                nextState.winner = livingAfterDeath[0]
+                  ? { ...nextState.characterStates[livingAfterDeath[0]], playerId: livingAfterDeath[0] }
+                  : null;
+                if (nextState.winner) {
+                  nextState.status = 'finished';
+                }
+              } else if (nextState.turn === actorId && !receiverHasRevive && livingAfterDeath.length > 0) {
+                const idx = (nextState.players || []).indexOf(actorId);
+                const step = nextState.turnDirection === 'counter' ? -1 : 1;
+                const total = (nextState.players || []).length;
+                for (let offset = 1; offset <= total; offset++) {
+                  const candId = nextState.players[(idx + offset * step + total) % total];
+                  const candChar = nextState.characterStates?.[candId];
+                  if (candChar && !candChar.isDefeated && (candChar.hp || 0) > 0) {
+                    nextState.turn = candId;
+                    break;
+                  }
+                }
+              }
             }
             break;
           case 26:
@@ -3524,8 +3605,8 @@ export default function KontrolaArena() {
           newAttackerState.energyTokens = Math.max(0, (newAttackerState.energyTokens || 5) - cost);
         }
 
-        // Consume 1 Character Card Move if attack used a character move
-        if (attackSelectionName && newAttackerState.characterCardMoves && newAttackerState.characterCardMoves.length > 0) {
+        // Consume 1 Character Card Move if attack used a normal character move (Zombies do not use normal Character Move Cards)
+        if (!newAttackerState.isZombie && attackSelectionName !== 'ZOMBIE VENOM STRIKE' && attackSelectionName && newAttackerState.characterCardMoves && newAttackerState.characterCardMoves.length > 0) {
           const moveIdx = newAttackerState.characterCardMoves.findIndex(m => m.name === attackSelectionName || m.id === payload.characterMoveId);
           if (moveIdx !== -1) {
             newAttackerState.characterCardMoves = [
@@ -4257,6 +4338,7 @@ export default function KontrolaArena() {
 
       const nextState = {
         ...state,
+        status: matchWinner ? 'finished' : state.status,
         turn: nextTurnPlayerId,
         pendingAttackX2For,
         turnNumber: (state.turnNumber || 1) + 1,
@@ -4274,6 +4356,10 @@ export default function KontrolaArena() {
       setIsProcessingAction(false); // Instantly unlock host actions
       if (matchWinner) {
         setWinner(matchWinner);
+        if (matchIdRef.current && playerIdRef.current) {
+          sessionService.clearSession(matchIdRef.current, playerIdRef.current);
+        }
+        try { localStorage.removeItem('kontrola_current_match'); } catch (e) { }
         try {
           soundFX.init?.();
           if (matchWinner.playerId === playerIdRef.current) {
@@ -4667,6 +4753,15 @@ export default function KontrolaArena() {
     if (isProcessingAction) return;
     playClick();
     if (!isMyTurn || isSpectator) return;
+    if (gameState?.pendingFateCard) {
+      if (gameState.pendingFateCard.playerId === playerId) {
+        showNotice('⚠️ You must apply your Fate Card immediately before continuing!', 'warning');
+        setIsFateCardModalOpen(true);
+      } else {
+        showNotice(`⏳ Waiting for ${gameState.pendingFateCard.playerName || 'player'} to apply their Fate Card!`, 'info');
+      }
+      return;
+    }
     setIsProcessingAction(true);
     const payload = {
       actorId: playerId,
@@ -4713,6 +4808,15 @@ export default function KontrolaArena() {
     if (isProcessingAction) return;
     playClick();
     if (!isMyTurn || isSpectator) return;
+    if (gameState?.pendingFateCard) {
+      if (gameState.pendingFateCard.playerId === playerId) {
+        showNotice('⚠️ You must apply your Fate Card immediately before continuing!', 'warning');
+        setIsFateCardModalOpen(true);
+      } else {
+        showNotice(`⏳ Waiting for ${gameState.pendingFateCard.playerName || 'player'} to apply their Fate Card!`, 'info');
+      }
+      return;
+    }
     if (!selectedActionCard) {
       showNotice('Please select the Action Card you want to discard first.', 'warning');
       return;
@@ -4787,6 +4891,15 @@ export default function KontrolaArena() {
         showNotice("It's not your turn! Please wait for the current player.", 'warning');
         return;
       }
+      if (gameState?.pendingFateCard) {
+        if (gameState.pendingFateCard.playerId === playerId) {
+          showNotice('⚠️ You must apply your Fate Card immediately before continuing!', 'warning');
+          setIsFateCardModalOpen(true);
+        } else {
+          showNotice(`⏳ Waiting for ${gameState.pendingFateCard.playerName || 'player'} to apply their Fate Card!`, 'info');
+        }
+        return;
+      }
       if (!selectedActionCard) {
         showNotice('Please select an Action Card from your hand first.', 'warning');
         return;
@@ -4833,10 +4946,11 @@ export default function KontrolaArena() {
         return;
       }
 
-      // Attack X1 and Attack X2 are only functional if the player has Character Card Moves
+      // Attack X1 and Attack X2 are only functional if the player has Character Card Moves (unless in Zombie Mode)
+      const isMyCharZombie = Boolean(myCharacter?.isZombie || (myCharacter?.poisonCount || 0) >= 5);
       const isAttackMovesPlay = cardName === 'ATTACK X1' || cardName.startsWith('ATTACK X1') || cardName === 'ATTACK X2' || cardName.startsWith('ATTACK X2');
       const playerCharMoves = myCharacter?.characterCardMoves || [];
-      if (isAttackMovesPlay && playerCharMoves.length === 0) {
+      if (!isMyCharZombie && isAttackMovesPlay && playerCharMoves.length === 0) {
         showNotice('⚠️ Attack X1 & Attack X2 are only functional if you have Character Card Moves remaining! (0 moves left. Scan physical QR code or purchase moves from store).', 'warning');
         return;
       }
@@ -5018,7 +5132,7 @@ export default function KontrolaArena() {
       // Log & resolve doubles detection - Award official Fate Card per TCG rules
       if (newRolls.attackerDouble) {
         console.log('[Fate Card] Attacker rolled doubles!', { rolls: newRolls.attackerRoll });
-        const atId = activeCombat?.actorId;
+        const atId = activeCombat?.actorId || activeCombat?.attackerPlayerId;
         if (atId) {
           if (isHostRef.current) enqueueHostAction({ actionType: 'DRAW_FATE_CARD', actorId: atId, reason: 'doubles' });
           else takeTurn(matchIdRef.current, { type: 'PLAYER_ACTION', payload: { actionType: 'DRAW_FATE_CARD', actorId: atId, reason: 'doubles' } });
@@ -5026,7 +5140,7 @@ export default function KontrolaArena() {
       }
       if (newRolls.defenderDouble) {
         console.log('[Fate Card] Defender rolled doubles!', { rolls: newRolls.defenderRoll });
-        const dfId = activeCombat?.targetId;
+        const dfId = activeCombat?.targetId || activeCombat?.defenderPlayerId;
         if (dfId) {
           if (isHostRef.current) enqueueHostAction({ actionType: 'DRAW_FATE_CARD', actorId: dfId, reason: 'doubles' });
           else takeTurn(matchIdRef.current, { type: 'PLAYER_ACTION', payload: { actionType: 'DRAW_FATE_CARD', actorId: dfId, reason: 'doubles' } });
@@ -7956,7 +8070,7 @@ export default function KontrolaArena() {
                     const is3PlayerLocked = (upperCardName.includes('BACK STAB') || upperCardName.includes('SOUL ALLIANCE') || upperCardName.includes('ABANDON') || upperCardName.includes('MISDIRECT')) && (gameState?.players?.length || 2) <= 2;
                     const hasDefeatedOpponent = (gameState?.players || []).some(pId => pId !== playerId && (gameState?.characterStates?.[pId]?.isDefeated || (gameState?.characterStates?.[pId]?.hp || 0) <= 0));
                     const isReviveLocked = upperCardName.includes('REVIVE') && (myCharacter?.hp || 0) > 0 && !hasDefeatedOpponent;
-                    const isAttackMovesLocked = (upperCardName.startsWith('ATTACK X1') || upperCardName.startsWith('ATTACK X2') || upperCardName === 'ATTACK X1' || upperCardName === 'ATTACK X2') && (myCharacter?.characterCardMoves?.length || 0) === 0;
+                    const isAttackMovesLocked = !(myCharacter?.isZombie || (myCharacter?.poisonCount || 0) >= 5) && (upperCardName.startsWith('ATTACK X1') || upperCardName.startsWith('ATTACK X2') || upperCardName === 'ATTACK X1' || upperCardName === 'ATTACK X2') && (myCharacter?.characterCardMoves?.length || 0) === 0;
                     const isCardLocked = isV20Locked || isV30Locked || isV40Locked || is3PlayerLocked || isReviveLocked || isAttackMovesLocked;
                     const reqLvl = isV20Locked ? 2 : isV30Locked ? 3 : isV40Locked ? 4 : null;
 
@@ -8292,6 +8406,38 @@ export default function KontrolaArena() {
                                 {(() => {
                                   const moveCounts = {};
                                   // Seed all moves from character attack definitions so every move (including WILD CARD) is always visible
+                                  if (myCharacter?.isZombie || (myCharacter?.poisonCount || 0) >= 5) {
+                                    const atkName = 'ZOMBIE VENOM STRIKE';
+                                    const isSelectedAtk = selectedCharacterAttack === atkName;
+                                    return [(
+                                      <div key={atkName} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                        <button
+                                          onClick={() => {
+                                            playClick();
+                                            setSelectedCharacterAttack(atkName);
+                                          }}
+                                          style={{
+                                            background: isSelectedAtk ? 'rgba(57, 255, 20, 0.22)' : 'rgba(0, 0, 0, 0.45)',
+                                            border: isSelectedAtk ? '1.5px solid #39ff14' : '1px solid rgba(57, 255, 20, 0.4)',
+                                            color: isSelectedAtk ? '#39ff14' : '#d9f99d',
+                                            borderRadius: '8px',
+                                            padding: '10px',
+                                            cursor: 'pointer',
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            fontSize: '0.82rem',
+                                            textAlign: 'left',
+                                            fontWeight: 'bold'
+                                          }}
+                                        >
+                                          <span>🧟 {atkName} (15 AP • Poison +1)</span>
+                                          <span style={{ fontSize: '0.72rem', opacity: 0.85 }}>ZOMBIE ONLY</span>
+                                        </button>
+                                      </div>
+                                    )];
+                                  }
+
                                   Object.entries(myCharacter.attacks || {}).forEach(([atkName, atkData]) => {
                                     const upper = atkName.toUpperCase();
                                     const isSpecial = upper.includes('BLITZ') || upper.includes('KONTROL');
@@ -8534,7 +8680,7 @@ export default function KontrolaArena() {
                       const is3PlayerBlocked = ['BACK STAB', 'SOUL ALLIANCE', 'ABANDON', 'MISDIRECT'].some(kw => selCardUpper.includes(kw)) && ((gameState?.players?.length) || 2) <= 2;
                       const hasDefeatedOpponentCta = (gameState?.players || []).some(pId => pId !== playerId && (gameState?.characterStates?.[pId]?.isDefeated || (gameState?.characterStates?.[pId]?.hp || 0) <= 0));
                       const isReviveBlocked = selCardUpper.includes('REVIVE') && (myCharacter?.hp || 0) > 0 && !hasDefeatedOpponentCta;
-                      const isAttackMovesBlocked = (selCardUpper.startsWith('ATTACK X1') || selCardUpper.startsWith('ATTACK X2') || selCardUpper === 'ATTACK X1' || selCardUpper === 'ATTACK X2') && (myCharacter?.characterCardMoves || []).length === 0;
+                      const isAttackMovesBlocked = !(myCharacter?.isZombie || (myCharacter?.poisonCount || 0) >= 5) && (selCardUpper.startsWith('ATTACK X1') || selCardUpper.startsWith('ATTACK X2') || selCardUpper === 'ATTACK X1' || selCardUpper === 'ATTACK X2') && (myCharacter?.characterCardMoves || []).length === 0;
                       const isCtaCardLocked = isV20Blocked || isV30Blocked || isV40Blocked || is3PlayerBlocked || isReviveBlocked || isAttackMovesBlocked;
 
                       const selMoveUpper = (selectedCharacterAttack || '').toUpperCase();
@@ -10066,6 +10212,136 @@ export default function KontrolaArena() {
         }}
       />
 
+      {/* Large Persistent Fate Card Announcement Overlay (Visible to ALL players until clicked) */}
+      {(() => {
+        const pendingFate = gameState?.pendingFateCard;
+        if (!pendingFate?.card) return null;
+        const isReceiver = pendingFate.playerId === playerId;
+        if (!isReceiver && dismissedFateNoticeTs === pendingFate.timestamp) return null;
+        if (isReceiver && isFateCardModalOpen) return null;
+        const fCard = pendingFate.card;
+        return (
+          <div style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(5, 3, 18, 0.86)',
+            backdropFilter: 'blur(12px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 999990,
+            padding: '20px'
+          }}>
+            <div style={{
+              background: 'linear-gradient(145deg, #1b0b3b 0%, #0d0522 65%, #070214 100%)',
+              border: '2px solid #FBC80D',
+              boxShadow: '0 0 60px rgba(251, 200, 13, 0.45), 0 25px 70px rgba(0, 0, 0, 0.9)',
+              borderRadius: '24px',
+              maxWidth: '520px',
+              width: '100%',
+              padding: '28px',
+              textAlign: 'center',
+              color: '#fff'
+            }}>
+              <div style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '6px 16px',
+                borderRadius: '999px',
+                background: 'rgba(251, 200, 13, 0.2)',
+                border: '1px solid #FBC80D',
+                color: '#FBC80D',
+                fontWeight: 'bold',
+                fontSize: '0.88rem',
+                letterSpacing: '1px',
+                marginBottom: '14px'
+              }}>
+                🌟 FATE CARD PRESENT
+              </div>
+
+              <h2 style={{ margin: '0 0 8px 0', fontSize: '1.55rem', color: '#fff', fontFamily: 'Bebas Neue, sans-serif', letterSpacing: '1.2px' }}>
+                {pendingFate.playerName} RECEIVED A FATE CARD!
+              </h2>
+              <p style={{ margin: '0 0 18px 0', color: '#d8b4fe', fontSize: '0.95rem', lineHeight: 1.45 }}>
+                {isReceiver
+                  ? 'You must apply this Fate Card immediately before you can continue!'
+                  : `${pendingFate.playerName} must use and apply this Fate Card immediately before continuing.`}
+              </p>
+
+              <div style={{
+                background: 'rgba(168, 85, 247, 0.14)',
+                border: '1px solid rgba(168, 85, 247, 0.45)',
+                borderRadius: '16px',
+                padding: '16px',
+                marginBottom: '20px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '10px'
+              }}>
+                <img
+                  src={getFateCardImageUrl(fCard)}
+                  alt={fCard.title}
+                  style={{ width: '165px', borderRadius: '12px', boxShadow: '0 10px 30px rgba(0,0,0,0.7)' }}
+                />
+                <div style={{ fontWeight: 'bold', fontSize: '1.1rem', color: '#FBC80D' }}>
+                  #{fCard.cardNumber} — {fCard.title}
+                </div>
+                <div style={{ fontSize: '0.88rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.45 }}>
+                  {fCard.desc}
+                </div>
+              </div>
+
+              {isReceiver ? (
+                <button
+                  onClick={() => {
+                    soundFX?.playClick?.();
+                    setIsFateCardModalOpen(true);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '14px 20px',
+                    borderRadius: '12px',
+                    border: 'none',
+                    background: 'linear-gradient(90deg, #f59e0b, #d946ef, #9333ea)',
+                    color: '#fff',
+                    fontWeight: '900',
+                    fontSize: '1.05rem',
+                    letterSpacing: '1px',
+                    cursor: 'pointer',
+                    boxShadow: '0 0 28px rgba(217, 70, 239, 0.55)'
+                  }}
+                >
+                  ⚡ APPLY FATE CARD NOW
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    soundFX?.playClick?.();
+                    setDismissedFateNoticeTs(pendingFate.timestamp);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '13px 20px',
+                    borderRadius: '12px',
+                    border: '1px solid #FBC80D',
+                    background: 'rgba(251, 200, 13, 0.2)',
+                    color: '#fde047',
+                    fontWeight: 'bold',
+                    fontSize: '1rem',
+                    letterSpacing: '0.8px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  OK / CONTINUE
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Fate Cards Hand & Activation Modal */}
       <FateCardModal
         isOpen={isFateCardModalOpen}
@@ -10079,6 +10355,8 @@ export default function KontrolaArena() {
         }))}
         currentPlayerId={playerId}
         isMyTurn={isMyTurn}
+        isMandatory={Boolean(gameState?.pendingFateCard?.playerId === playerId)}
+        mandatoryCard={gameState?.pendingFateCard?.card || null}
         onPlayFateCard={handlePlayFateCard}
         onDrawFateCard={() => handleDrawFateCard(playerId)}
       />

@@ -316,7 +316,7 @@ export const FATE_CARDS = [
     desc: 'INSTANT DEATH: "You fucked up dumb ass" Game over for you! For Adult Use only',
     effectType: 'FATAL',
     isInstant: true,
-    summary: 'Adult card: Instant knockout / game over.'
+    summary: 'Adult card: Receiver instantly dies. Can only return if they have a Revive Card or are gifted a Revive Card.'
   },
   {
     id: 'fate_26',

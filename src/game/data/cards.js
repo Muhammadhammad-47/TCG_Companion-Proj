@@ -194,7 +194,7 @@ export const ACTION_CARDS = [
     icon: '🛡️',
     color: '#00f0ff',
     shieldAmount: 100,
-    desc: 'Grants +100 Advanced Shield barrier points. (0 ET)'
+    desc: 'Grants +100 Advanced Shield barrier points. Blocks Fire Flame attacks. (0 ET)'
   },
   {
     id: 'shield_sacred_protection',
@@ -204,7 +204,7 @@ export const ACTION_CARDS = [
     icon: '✨',
     color: '#ffd700',
     shieldAmount: 100,
-    desc: 'Negates all status effects of poison, burns, curses, etc for 1 turn. (0 ET)'
+    desc: 'Blocks Fire Flame attacks and takes away any poison or burns for 1 turn on a successful attack. (0 ET)'
   },
   {
     id: 'shield_fire_50',
@@ -215,7 +215,7 @@ export const ACTION_CARDS = [
     iconPath: 'Kontrolla_Data/Element Type/Fire.png',
     color: '#ff4d00',
     shieldAmount: 50,
-    desc: 'Protects your character HP from damage until it is destroyed. 0 damage from all fire attacks. Not immune to poison card. (0 ET)'
+    desc: 'Protects your character HP from damage until it is destroyed. Win or lose, 0 damage on any fire attacks. Not immune to poison card. (0 ET)'
   },
   {
     id: 'xchange_full',

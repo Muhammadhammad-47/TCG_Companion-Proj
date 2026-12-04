@@ -426,7 +426,7 @@ export default function CautionModePage() {
     await commitRoomStateUpdate(nextState);
   };
 
-  const handleCautionApplyInstantEffect = async ({ type, sourcePlayerId, targetPlayerId, costET = 0, amount = 0, cardName = null, playedInstanceId }) => {
+  const handleCautionApplyInstantEffect = async ({ type, sourcePlayerId, targetPlayerId, costET = 0, amount = 0, cardName = null, actionCardId = null, playedInstanceId }) => {
     if (!isMyTurn || !matchedPlayer) return;
     setShowCardActionModal(false);
     setTurnError(null);
@@ -456,9 +456,31 @@ export default function CautionModePage() {
           nextP.hp = healed;
           logText = `Used ${cardName || 'Heal'} (+${amount || 10} HP)`;
         } else if (type === 'shield') {
+          const upperCardName = (cardName || '').toUpperCase();
+          const lowerCardId = (actionCardId || '').toLowerCase();
           nextP.shield = (p.shield || 0) + (amount || 25);
+          if (upperCardName.includes('SACRED') || lowerCardId.includes('sacred')) {
+            nextP.sacredProtection = true;
+            nextP.poisonCards = 0;
+            nextP.poisonCount = 0;
+            nextP.burnTurns = 0;
+            nextP.burnCount = 0;
+            nextP.isBurning = false;
+            logText = `Activated SHIELD SACRED PROTECTION (+${amount || 100} Shield & cleared/negated poison/burns for 1 turn)`;
+          } else if (upperCardName.includes('ADVANCE') || lowerCardId.includes('advance')) {
+            nextP.hasAdvanceShield = true;
+            logText = `Activated ${cardName || 'Shield Advance'} (+${amount || 100} Shield)`;
+          } else if (upperCardName.includes('FIRE') || lowerCardId.includes('fire')) {
+            nextP.hasFireShield = true;
+            nextP.immuneFire = true;
+            logText = `Activated ${cardName || 'Shield Fire'} (+${amount || 50} Shield, 0 Fire damage)`;
+          } else {
+            if (upperCardName.includes('BASIC') || lowerCardId.includes('basic') || (amount || 25) === 25) {
+              nextP.hasBasicShield = true;
+            }
+            logText = `Activated ${cardName || 'Shield'} (+${amount || 25} Shield)`;
+          }
           amtText = `+${amount || 25} Shield`;
-          logText = `Activated ${cardName || 'Shield'} (+${amount || 25} Shield)`;
         } else if (type === 'antidote') {
           const cured = Math.min(p.poisonCards || 0, amount || 1);
           nextP.poisonCards = Math.max(0, (p.poisonCards || 0) - (amount || 1));

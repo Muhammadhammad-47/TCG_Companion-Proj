@@ -965,6 +965,13 @@ export default function BattleArena({
           relationshipRole: defRole,
           energyTokens: Math.max(0, (p.energyTokens || 0) - stolenET),
           shield: result.newShield,
+          ...(result.newShield <= 0 ? {
+            hasBasicShield: false,
+            hasAdvanceShield: false,
+            hasFireShield: false,
+            immuneFire: false,
+          } : {}),
+          ...(p.sacredProtection && !result.isTie ? { sacredProtection: false } : {}),
           poisonCards: nextPoison,
           justPoisoned: targetPoisonChange > 0 ? true : p.justPoisoned,
           burnCount: nextBurn,
@@ -1294,12 +1301,31 @@ export default function BattleArena({
           logText = `Used REVIVE on ${updated.name}! Restored to ${reviveHP} HP (50%)`;
           logAmount = `+${reviveHP} HP (Revived)`;
         } else if (type === 'shield') {
+          const upperCardName = (cardName || '').toUpperCase();
+          const lowerCardId = (actionCardId || '').toLowerCase();
           updated.shield = (updated.shield || 0) + (amount || 25);
-          if ((cardName || '').toUpperCase().includes('BASIC') || (actionCardId || '').toLowerCase().includes('basic') || (amount || 25) === 25) {
-            updated.hasBasicShield = true;
+          if (upperCardName.includes('SACRED') || lowerCardId.includes('sacred')) {
+            updated.sacredProtection = true;
+            updated.poisonCards = 0;
+            updated.poisonCount = 0;
+            updated.burnTurns = 0;
+            updated.burnCount = 0;
+            updated.isBurning = false;
+            logText = `Activated SHIELD SACRED PROTECTION (+${amount || 100} Shield & cleared/negated poison/burns for 1 turn) on ${updated.name}`;
+          } else if (upperCardName.includes('ADVANCE') || lowerCardId.includes('advance')) {
+            updated.hasAdvanceShield = true;
+            logText = `Deployed +${amount || 100} Shield Advance barrier on ${updated.name}`;
+          } else if (upperCardName.includes('FIRE') || lowerCardId.includes('fire')) {
+            updated.hasFireShield = true;
+            updated.immuneFire = true;
+            logText = `Deployed +${amount || 50} Shield Fire barrier (0 Fire damage, win or lose) on ${updated.name}`;
+          } else {
+            if (upperCardName.includes('BASIC') || lowerCardId.includes('basic') || (amount || 25) === 25) {
+              updated.hasBasicShield = true;
+            }
+            logText = `Deployed +${amount || 25} Shield barrier on ${updated.name}`;
           }
           soundFX.playEnergy();
-          logText = `Deployed +${amount || 25} Shield barrier on ${updated.name}`;
           logAmount = `+${amount || 25} Shield`;
         } else if (type === 'antidote') {
           const removeCount = cardName?.includes('FULL') ? 99 : (cardName?.includes('X2') ? 2 : 1);

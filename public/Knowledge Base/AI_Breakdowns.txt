@@ -447,17 +447,27 @@ Extra Notes: No dice rolling is required to activate this card. Not immune to Po
 
 
 SHIELD FIRE + 50HP - Prem
-Protects your character HP from damage, until it is destroyed. 0 damage from all Fire Attacks. Not immune to Poison cards.
+Protects your character HP from damage, until it is destroyed. Win or lose, 0 damage on any Fire Attacks. Not immune to Poison cards.
 
 
 Extra Notes: No dice rolling is required to activate this card. Not immune to Poison.
 
 
-SHIELD SOUL + 100HP - Prem
-Protects your character HP from damage, until it is destroyed.
+SHIELD ADVANCE + 100HP / SHIELD SOUL + 100HP - Prem
+Protects your character HP from damage, until it is destroyed. Blocks Fire Flame attacks.
+
+
+SHIELD SACRED PROTECTION - Prem
+Protects your character HP from damage and blocks Fire Flame attacks. On a successful attack, this will take away any poison or burns for only 1 turn.
 
 
 Extra Notes: No dice rolling is required to activate this card. Not immune to Poison.
+
+Fire Flame vs. Shield Rule:
+A successful Fire Flame attack will beat any shield defense card unless it is Shield Advance +100 HP, Shield Sacred Protection, or Shield Fire +50 HP.
+
+Mechanics of Shield Card:
+On a successful attack the AP will be applied to the Shield first, then the remaining AP will be applied on to the character's HP.
 
 
 LIGHTNING X1 - Basic
@@ -832,11 +842,14 @@ No, the player must pick up the Fate card on the very top of the deck. They may 
 
 
 Do I have to use my Fate Card immediately?
-No, a player can hold on to the Fate Card, until it is necessary to use.
+Yes. When a player receives a Fate Card, all players are notified and shown the card, and the receiver must use and apply it immediately before they can continue. Fate Cards cannot be used on other players unless stated otherwise.
+- DEATH CARD / INSTANT DEATH: If the player draws this card, they automatically die and can only be revived through a Revive Action Card (in their own deck or gifted by another player).
+- JACKPOT: Roll 3 dice. If all three match, immediately gain 3 Energy Tokens.
+- ZOMBIE: When turned into a Zombie, the player's HP becomes 40 HP, they can no longer use normal Character Move Cards, and they only have one Zombie attack.
 
 
 When do Fate Cards appear?
-Fate Cards are earned whenever a player rolls doubles on ANY two-dice roll — regardless of whether the player is Attacking (Attack X1 & X2, Fire Flames X1 & X2, Lightning X1 & X2, and any attack move requiring a two-dice roll) or Defending (any and all two-dice rolls, including rolling doubles to extinguish flames when affected by a Fire Flame attack).
+Fate Cards are earned whenever a player rolls doubles (including double ones) on ANY two-dice roll — regardless of whether the player is Attacking (Attack X1 & X2, Fire Flames X1 & X2, Lightning X1 & X2, and any attack move requiring a two-dice roll) or Defending (any and all two-dice rolls, including rolling doubles to extinguish flames when affected by a Fire Flame attack).
 
 
 TYPES:

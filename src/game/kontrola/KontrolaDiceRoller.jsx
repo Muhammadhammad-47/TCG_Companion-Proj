@@ -531,16 +531,18 @@ export default function KontrolaDiceRoller({
       setClashAtkDice(null);
       setHasAttackerRolled(false);
       setAttackerDoubleOnes(false);
+      setAttackerFateCard(false);
       setShowRerollOption(false);
       setPhase('clash');
-      if (onTriggerRoll) onTriggerRoll({ attackerRoll: null }, true);
+      if (onTriggerRoll) onTriggerRoll({ attackerRoll: null, attackerDouble: false }, true);
     } else {
       setClashDefDice(null);
       setHasDefenderRolled(false);
       setDefenderDoubleOnes(false);
+      setDefenderFateCard(false);
       setShowRerollOption(false);
       setPhase('clash');
-      if (onTriggerRoll) onTriggerRoll({ defenderRoll: null }, true);
+      if (onTriggerRoll) onTriggerRoll({ defenderRoll: null, defenderDouble: false }, true);
     }
   }
 
@@ -550,7 +552,7 @@ export default function KontrolaDiceRoller({
     return dice1 === 1 && dice2 === 1;
   }
   function isFateCardDouble(dice1, dice2) {
-    return dice1 === dice2 && dice1 !== 1;
+    return dice1 === dice2;
   }
   function handleDoubleDetection(dice1, dice2) {
     return isFateCardDouble(dice1, dice2);
@@ -587,8 +589,10 @@ export default function KontrolaDiceRoller({
       setIsAttackerRolling(false);
       setHasAttackerRolled(true);
 
-      if (isSnakeEyes(atkRolls[0], atkRolls[1])) { setAttackerDoubleOnes(true); setShowRerollOption(true); }
-      else if (isFateCardDouble(atkRolls[0], atkRolls[1])) { setAttackerFateCard(true); }
+      const isAtkSnake = isSnakeEyes(atkRolls[0], atkRolls[1]);
+      setAttackerDoubleOnes(isAtkSnake);
+      setAttackerFateCard(isFateCardDouble(atkRolls[0], atkRolls[1]));
+      if (isAtkSnake) setShowRerollOption(true);
     }, 900);
   }
 
@@ -618,8 +622,10 @@ export default function KontrolaDiceRoller({
       setIsDefenderRolling(false);
       setHasDefenderRolled(true);
 
-      if (isSnakeEyes(defRolls[0], defRolls[1])) { setDefenderDoubleOnes(true); setShowRerollOption(true); }
-      else if (isFateCardDouble(defRolls[0], defRolls[1])) { setDefenderFateCard(true); }
+      const isDefSnake = isSnakeEyes(defRolls[0], defRolls[1]);
+      setDefenderDoubleOnes(isDefSnake);
+      setDefenderFateCard(isFateCardDouble(defRolls[0], defRolls[1]));
+      if (isDefSnake) setShowRerollOption(true);
     }, 900);
   }
 
@@ -712,14 +718,21 @@ export default function KontrolaDiceRoller({
       return;
     }
 
-    // Attacker roll arrived via broadcast
-    if (precalculatedRolls?.attackerRoll?.rolls) {
+    // Attacker roll arrived via broadcast (or cleared on single reroll)
+    if (precalculatedRolls?.attackerRoll === null) {
+      setClashAtkDice(null);
+      setHasAttackerRolled(false);
+      setIsAttackerRolling(false);
+      setAttackerDoubleOnes(false);
+      setAttackerFateCard(false);
+    } else if (precalculatedRolls?.attackerRoll?.rolls) {
       const rolls = precalculatedRolls.attackerRoll.rolls;
-      if (isSnakeEyes(rolls[0], rolls[1])) {
-        setAttackerDoubleOnes(true);
+      const isAtkSnake = isSnakeEyes(rolls[0], rolls[1]);
+      const isAtkDouble = isFateCardDouble(rolls[0], rolls[1]);
+      setAttackerDoubleOnes(isAtkSnake);
+      setAttackerFateCard(isAtkDouble);
+      if (isAtkSnake) {
         setShowRerollOption(true);
-      } else if (isFateCardDouble(rolls[0], rolls[1])) {
-        setAttackerFateCard(true);
       }
 
       if (!isAttacker) {
@@ -743,14 +756,21 @@ export default function KontrolaDiceRoller({
       }
     }
 
-    // Defender roll arrived via broadcast
-    if (precalculatedRolls?.defenderRoll?.rolls) {
+    // Defender roll arrived via broadcast (or cleared on single reroll)
+    if (precalculatedRolls?.defenderRoll === null) {
+      setClashDefDice(null);
+      setHasDefenderRolled(false);
+      setIsDefenderRolling(false);
+      setDefenderDoubleOnes(false);
+      setDefenderFateCard(false);
+    } else if (precalculatedRolls?.defenderRoll?.rolls) {
       const rolls = precalculatedRolls.defenderRoll.rolls;
-      if (isSnakeEyes(rolls[0], rolls[1])) {
-        setDefenderDoubleOnes(true);
+      const isDefSnake = isSnakeEyes(rolls[0], rolls[1]);
+      const isDefDouble = isFateCardDouble(rolls[0], rolls[1]);
+      setDefenderDoubleOnes(isDefSnake);
+      setDefenderFateCard(isDefDouble);
+      if (isDefSnake) {
         setShowRerollOption(true);
-      } else if (isFateCardDouble(rolls[0], rolls[1])) {
-        setDefenderFateCard(true);
       }
 
       if (!isDefender) {

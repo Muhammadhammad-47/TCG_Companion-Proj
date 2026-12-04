@@ -10,20 +10,27 @@ export default function FateCardModal({
   allPlayers = [],
   currentPlayerId,
   isMyTurn = true,
+  isMandatory = false,
+  mandatoryCard = null,
   onPlayFateCard,
   onDrawFateCard
 }) {
-  const [selectedCard, setSelectedCard] = useState(fateCards[0] || null);
+  const [selectedCard, setSelectedCard] = useState(mandatoryCard || fateCards[0] || null);
   const [selectedTargetId, setSelectedTargetId] = useState(
     allPlayers.find(p => p.id !== currentPlayerId)?.id || ''
   );
   const [isResolving, setIsResolving] = useState(false);
+  const [isRollingDice, setIsRollingDice] = useState(false);
+  const [jackpotDice, setJackpotDice] = useState(null);
   const [rollResult, setRollResult] = useState(null);
 
   if (!isOpen) return null;
 
   const opponents = allPlayers.filter(p => p.id !== currentPlayerId);
-  const currentCard = (selectedCard && fateCards.find(c => c.instanceId === selectedCard.instanceId)) || fateCards[0] || null;
+  const currentCard = (isMandatory && mandatoryCard && fateCards.find(c => c.instanceId === mandatoryCard.instanceId || c.cardNumber === mandatoryCard.cardNumber))
+    || (selectedCard && fateCards.find(c => c.instanceId === selectedCard.instanceId))
+    || fateCards[fateCards.length - 1]
+    || null;
   const effectiveTargetId = (selectedTargetId && opponents.some(o => o.id === selectedTargetId))
     ? selectedTargetId
     : (opponents[0]?.id || '');
@@ -42,10 +49,11 @@ export default function FateCardModal({
     soundFX?.playMenuHover?.();
     setSelectedCard(card);
     setRollResult(null);
+    setJackpotDice(null);
   };
 
   const handleActivate = () => {
-    if (!currentCard || !onPlayFateCard) return;
+    if (!currentCard || !onPlayFateCard || isRollingDice || isResolving) return;
     soundFX?.playCard?.();
 
     let computedRollResult = null;
@@ -58,16 +66,38 @@ export default function FateCardModal({
       else outcome = 'Rolled ' + roll + ': Received 1 Energy Token!';
       computedRollResult = { roll, outcome };
       setRollResult(computedRollResult);
-    } else if (currentCard.cardNumber === 16) { // Jackpot
+    } else if (currentCard.cardNumber === 16) { // Jackpot: 3-Dice Roll
+      setIsRollingDice(true);
+      soundFX?.playDiceRoll?.();
       const d1 = Math.floor(Math.random() * 6) + 1;
       const d2 = Math.floor(Math.random() * 6) + 1;
       const d3 = Math.floor(Math.random() * 6) + 1;
       const match = d1 === d2 && d2 === d3;
       computedRollResult = {
         roll: `${d1}-${d2}-${d3}`,
-        outcome: match ? 'MATCH! JACKPOT! +3 Energy Tokens gained!' : 'No match (' + `${d1}, ${d2}, ${d3}` + '). Fate test complete.'
+        dice: [d1, d2, d3],
+        outcome: match
+          ? `Rolled [${d1}, ${d2}, ${d3}] — TRIPLE MATCH! JACKPOT! +3 Energy Tokens!`
+          : `Rolled [${d1}, ${d2}, ${d3}] — No match. 0 Energy Tokens.`
       };
-      setRollResult(computedRollResult);
+      setTimeout(() => {
+        setIsRollingDice(false);
+        setJackpotDice([d1, d2, d3]);
+        setRollResult(computedRollResult);
+        setIsResolving(true);
+        setTimeout(() => {
+          onPlayFateCard({
+            card: currentCard,
+            targetId: currentCard.targetRequired ? effectiveTargetId : null,
+            rollData: computedRollResult
+          });
+          setIsResolving(false);
+          setRollResult(null);
+          setJackpotDice(null);
+          setSelectedCard(null);
+        }, 1200);
+      }, 750);
+      return;
     }
 
     setIsResolving(true);
@@ -78,6 +108,9 @@ export default function FateCardModal({
         rollData: computedRollResult
       });
       setIsResolving(false);
+      setRollResult(null);
+      setJackpotDice(null);
+      setSelectedCard(null);
     }, 600);
   };
 
@@ -94,7 +127,7 @@ export default function FateCardModal({
         zIndex: 999999,
         padding: '16px'
       }}
-      onClick={onClose}
+      onClick={isMandatory ? undefined : onClose}
     >
       <div
         style={{
@@ -176,26 +209,28 @@ export default function FateCardModal({
                 <Dices size={15} /> Draw from Fate Deck
               </button>
             )}
-            <button
-              onClick={() => {
-                soundFX?.playClick?.();
-                onClose();
-              }}
-              style={{
-                background: 'rgba(255, 255, 255, 0.08)',
-                border: 'none',
-                color: '#fff',
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer'
-              }}
-            >
-              <X size={20} />
-            </button>
+            {!isMandatory && (
+              <button
+                onClick={() => {
+                  soundFX?.playClick?.();
+                  onClose();
+                }}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  border: 'none',
+                  color: '#fff',
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer'
+                }}
+              >
+                <X size={20} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -398,6 +433,44 @@ export default function FateCardModal({
                     </div>
                   )}
 
+                  {/* 3-Dice Roll Display for JACKPOT (#16) */}
+                  {currentCard.cardNumber === 16 && (
+                    <div style={{
+                      marginTop: '12px',
+                      padding: '12px',
+                      borderRadius: '10px',
+                      background: 'rgba(251, 200, 13, 0.1)',
+                      border: '1px solid rgba(251, 200, 13, 0.45)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '8px'
+                    }}>
+                      <div style={{ fontSize: '0.8rem', color: '#fde047', fontWeight: 'bold' }}>
+                        🎲 JACKPOT 3-DICE ROLL (Match all 3 for +3 ET)
+                      </div>
+                      <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+                        {(jackpotDice || ['?', '?', '?']).map((val, idx) => (
+                          <div key={idx} style={{
+                            width: '44px',
+                            height: '44px',
+                            borderRadius: '10px',
+                            background: isRollingDice ? 'rgba(168, 85, 247, 0.35)' : 'rgba(0, 0, 0, 0.55)',
+                            border: '2px solid #FBC80D',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '1.35rem',
+                            fontWeight: '900',
+                            color: '#fff'
+                          }}>
+                            {isRollingDice ? '🎲' : val}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Roll Result Display */}
                   {rollResult && (
                     <div style={{
@@ -416,9 +489,25 @@ export default function FateCardModal({
                 </div>
 
                 {/* Activate CTA */}
+                {isMandatory && (
+                  <div style={{
+                    width: '100%',
+                    marginTop: '12px',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    background: 'rgba(251, 200, 13, 0.16)',
+                    border: '1px solid #FBC80D',
+                    color: '#fde047',
+                    fontSize: '0.85rem',
+                    fontWeight: 'bold',
+                    textAlign: 'center'
+                  }}>
+                    ⚡ MANDATORY FATE CARD: You must apply this Fate Card immediately before continuing!
+                  </div>
+                )}
                 <div style={{ width: '100%', marginTop: '16px' }}>
                   <button
-                    disabled={isResolving}
+                    disabled={isResolving || isRollingDice}
                     onClick={handleActivate}
                     style={{
                       width: '100%',
@@ -429,7 +518,7 @@ export default function FateCardModal({
                       fontSize: '1rem',
                       padding: '12px',
                       borderRadius: '12px',
-                      cursor: isResolving ? 'not-allowed' : 'pointer',
+                      cursor: (isResolving || isRollingDice) ? 'not-allowed' : 'pointer',
                       boxShadow: '0 0 25px rgba(217, 70, 239, 0.45)',
                       display: 'flex',
                       alignItems: 'center',
@@ -440,7 +529,11 @@ export default function FateCardModal({
                     }}
                   >
                     <Sparkles size={18} />
-                    {isResolving ? 'Resolving Fate...' : `Activate Fate Card #${currentCard.cardNumber}`}
+                    {isRollingDice
+                      ? 'Rolling 3 Dice...'
+                      : (isResolving
+                          ? 'Resolving Fate...'
+                          : (currentCard.cardNumber === 16 ? '🎲 Roll 3 Dice (JACKPOT)' : `Activate Fate Card #${currentCard.cardNumber}`))}
                   </button>
                 </div>
               </>

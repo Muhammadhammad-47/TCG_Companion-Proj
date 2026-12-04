@@ -384,18 +384,31 @@ export function resolveDiceCombat({
   const damageAfterDP = Math.max(0, netDamageBeforeShield);
 
   // 5. Shield absorption
+  // Official Mechanics of Shield Card:
+  // On a successful attack, the AP will be applied to the Shield first, then the remaining AP will be applied onto the character's HP.
   let currentShield = defender.shield || 0;
   let netHPDamage = damageAfterDP;
   let absorbedByShield = 0;
 
-  // BACK STAB and Poison bypass shield
+  // BACK STAB and Poison bypass shield; successful Fire Flame beats any shield except Advance +100, Sacred Protection, or Fire +50
   const isFire = (moveElement && moveElement.toLowerCase().includes('fire')) || (actionCard?.name || '').toUpperCase().includes('FIRE') || (characterMove?.name || '').toUpperCase().includes('FIRE');
+  const isFireFlame = (actionCard?.name || '').toUpperCase().includes('FIRE FLAME') || (actionCard?.id || '').toLowerCase().includes('fire_flame') || (actionCard?.name || '').toUpperCase().includes('FIRE INFERNO');
+  const hasActiveFireShield = currentShield > 0 && Boolean(defender.hasFireShield || defender.immuneFire);
+  const hasExemptFireFlameShield = Boolean(defender.hasAdvanceShield || defender.sacredProtection || hasActiveFireShield);
   const isPoison = isPoisonAttackCard;
-  if (isBackStab || isPoison) {
+  if (isFire && hasActiveFireShield) {
+    // Official Rule: Shield Fire +50 HP -> Win or lose, 0 damage on any Fire attacks (until destroyed)
+    netHPDamage = 0;
+    absorbedByShield = 0;
+  } else if (isBackStab || isPoison) {
     absorbedByShield = 0;
   } else if (currentShield > 0) {
-    // Official Rule: "SHIELD BASIC + 25HP - Prevents all damage except poison and fire"
+    // Official Rules:
+    // - "SHIELD BASIC + 25HP - Prevents all damage except poison and fire"
+    // - "A successful Fire Flame attack will beat any shield defense card unless it's Shield Advance +100 HP / Shield Sacred Protection / Shield Fire +50 HP"
     if (defender.hasBasicShield && (isFire || isPoison)) {
+      absorbedByShield = 0;
+    } else if (isFireFlame && clashWon && !hasExemptFireFlameShield) {
       absorbedByShield = 0;
     } else if (currentShield >= netHPDamage) {
       absorbedByShield = netHPDamage;
@@ -429,7 +442,7 @@ export function resolveDiceCombat({
   const healsAttacker = clashWon ? (characterMove?.healsAttacker || 0) : 0;
   
   let burnStacks = 0;
-  if (clashWon) {
+  if (clashWon && !(hasActiveFireShield || defender.sacredProtection)) {
     if (actionCard?.name === 'FIRE FLAME X2' || actionCard?.id === 'fire_flame_x2') {
       burnStacks = 2;
     } else if (actionCard?.name === 'FIRE FLAME X1' || actionCard?.id === 'fire_flame_x1' || actionCard?.name?.includes('FIRE FLAME')) {

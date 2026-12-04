@@ -773,20 +773,38 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       newDefenderState.hasDefendBasic = false;
       if ((newDefenderState.shield || 0) <= 0) {
         newDefenderState.hasBasicShield = false;
+        newDefenderState.hasAdvanceShield = false;
+        newDefenderState.hasFireShield = false;
+        newDefenderState.immuneFire = false;
+      } else if (!newDefenderState.hasFireShield) {
+        newDefenderState.immuneFire = false;
       }
       newDefenderState.hasMisdirect = false;
       newDefenderState.dodgeCardName = null;
       newDefenderState.flyerNoWeakness = false;
-      newDefenderState.immuneFire = false;
     } else {
       const dName = (typeof defCard === 'string' ? defCard : (defCard?.name || '')).toUpperCase();
       log += ` [Defender played ${typeof defCard === 'string' ? defCard : (defCard?.name || 'Defense Card')}]`;
       // 1. SHIELD CARDS (Shield Basic +25HP, Shield Advance +100HP, Shield Sacred Protection, Shield Fire +50HP)
       if (dName.includes('SHIELD')) {
         let gain = 25;
-        if (dName.includes('100HP') || dName.includes('ADVANCE') || dName.includes('SACRED')) gain = 100;
-        else if (dName.includes('50HP') || dName.includes('FIRE')) gain = 50;
-        else if (dName.includes('25') || dName.includes('BASIC')) {
+        if (dName.includes('SACRED')) {
+          gain = 100;
+          newDefenderState.sacredProtection = true;
+          newDefenderState.poisonCount = 0;
+          newDefenderState.poisonCards = 0;
+          newDefenderState.burnCount = 0;
+          newDefenderState.burnTurns = 0;
+          newDefenderState.isBurning = false;
+          log += ` ✨ Sacred Protection active: removes/negates poison, burns & status effects for 1 turn!`;
+        } else if (dName.includes('100HP') || dName.includes('ADVANCE')) {
+          gain = 100;
+          newDefenderState.hasAdvanceShield = true;
+        } else if (dName.includes('50HP') || dName.includes('FIRE')) {
+          gain = 50;
+          newDefenderState.hasFireShield = true;
+          newDefenderState.immuneFire = true;
+        } else if (dName.includes('25') || dName.includes('BASIC')) {
           gain = 25;
           newDefenderState.hasBasicShield = true;
         }
@@ -794,14 +812,6 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
 
         newDefenderState.shield = (newDefenderState.shield || 0) + gain;
         log += ` 🛡️ Shield active! +${gain} barrier points.`;
-
-        // SHIELD FIRE grants fire immunity for this hit
-        if (dName.includes('FIRE')) newDefenderState.immuneFire = true;
-        // SHIELD SACRED PROTECTION negates all status effects for 1 turn
-        if (dName.includes('SACRED')) {
-          newDefenderState.sacredProtection = true;
-          log += ` ✨ Sacred Protection active: negates all status effects (Poison, Burn, Curses) for 1 turn!`;
-        }
       } else if (dName.includes('BOOMERANG')) {
         newDefenderState.hasBoomerang = true;
         log += ` 🪃 Boomerang Trap set! (Will reflect 100% on clash defense win).`;
@@ -1223,6 +1233,10 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         // Back stab bypasses shields and basic defenses
         if (newDefenderState) {
           newDefenderState.shield = 0; // Bypass shield
+          newDefenderState.hasBasicShield = false;
+          newDefenderState.hasAdvanceShield = false;
+          newDefenderState.hasFireShield = false;
+          newDefenderState.immuneFire = false;
           newDefenderState.hasDefendBasic = false; // Bypass basic defense
           finalDamage = Math.max(35, baseAP || 25);
           log += ` ⚔️ BACK STAB hit! Bypassed all defenses for ${finalDamage} AP damage!`;
@@ -1263,15 +1277,23 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         }
       }
 
+      // SHIELD FIRE +50 HP: Win or lose, 0 damage on ANY Fire attacks (and no burn) while shield is active
+      const isFireAttackForImmunity = (attackElement && attackElement.toLowerCase().includes('fire')) || cardName.includes('FIRE') || selectedUpper.includes('FIRE');
+      const hasActiveFireShield = Boolean(newDefenderState?.immuneFire || (newDefenderState?.hasFireShield && (newDefenderState?.shield || 0) > 0));
+      if (newDefenderState && hasActiveFireShield && isFireAttackForImmunity) {
+        if (finalDamage > 0) {
+          log += ` 🔥🚫 SHIELD FIRE +50 HP IMMUNITY! ${newDefenderState.name} takes 0 damage on any Fire attack!`;
+        }
+        finalDamage = 0;
+        wasImmuneFire = true;
+        if (!newDefenderState.hasFireShield || (newDefenderState.shield || 0) <= 0) {
+          newDefenderState.immuneFire = false;
+        }
+      }
+
       // TRAP CONSUMPTION (Only triggers if defender actually played an active valid defense card)
       if (newDefenderState && finalDamage > 0 && defCard) {
-        // SHIELD FIRE immunity: if defender played SHIELD FIRE, fire attacks deal 0 damage & no burn
-        if (newDefenderState.immuneFire && (cardName.includes('FIRE') || attackElement === 'Fire')) {
-          log += ` 🔥🚫 SHIELD FIRE IMMUNITY! ${newDefenderState.name} is immune to Fire damage this hit!`;
-          finalDamage = 0;
-          wasImmuneFire = true;
-          newDefenderState.immuneFire = false;
-        } else if (newDefenderState.hasMisdirect) {
+        if (newDefenderState.hasMisdirect) {
           // MISDIRECT: Try to redirect attack to random other player or fail with -20 HP penalty
           const redirectSuccess = Math.random() > 0.4; // 60% chance to redirect
 
@@ -1399,20 +1421,29 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       }
 
       // 2. Shield Absorption: Absorbs penetrating damage before HP is reduced
-      // Official Rule: "SHIELD BASIC + 25HP - Prevents all damage except poison and fire"
+      // Official Rules:
+      // - "SHIELD BASIC + 25HP - Prevents all damage except poison and fire"
+      // - "A successful Fire Flame attack will beat any shield defense card unless it's Shield Advance +100 HP / Shield Sacred Protection / Shield Fire +50 HP"
       let shieldAbsorbed = 0;
       const isFireAttack = (attackElement && attackElement.toLowerCase().includes('fire')) || cardName.includes('FIRE') || selectedUpper.includes('FIRE');
+      const isFireFlameAttack = cardName.includes('FIRE FLAME') || cardName.includes('FIRE INFERNO') || selectedUpper.includes('FIRE FLAME') || selectedUpper.includes('FIRE INFERNO');
       const isPoisonAttack = isPoisonAttackCard;
+      const hasExemptFireFlameShield = Boolean(newDefenderState?.hasAdvanceShield || newDefenderState?.sacredProtection || newDefenderState?.hasFireShield || newDefenderState?.immuneFire);
       if (newDefenderState?.shield > 0 && finalDamage > 0) {
         if (newDefenderState.hasBasicShield && (isFireAttack || isPoisonAttack)) {
           log += ` 🛡️🚫 SHIELD BASIC cannot block ${isFireAttack ? 'Fire' : 'Poison'} damage! ${isFireAttack ? 'Fire' : 'Poison'} bypasses basic shield!`;
         } else if (isPoisonAttack) {
           log += ` 🛡️🚫 Poison damage bypasses shield!`;
+        } else if (isFireFlameAttack && !hasExemptFireFlameShield) {
+          log += ` 🔥🛡️🚫 FIRE FLAME beats ${newDefenderState.name}'s shield! Only Shield Advance +100 HP, Shield Sacred Protection, or Shield Fire +50 HP can block Fire Flame!`;
         } else {
           shieldAbsorbed = Math.min(newDefenderState.shield, finalDamage);
           newDefenderState.shield -= shieldAbsorbed;
           if (newDefenderState.shield <= 0) {
             newDefenderState.hasBasicShield = false;
+            newDefenderState.hasAdvanceShield = false;
+            newDefenderState.hasFireShield = false;
+            newDefenderState.immuneFire = false;
           }
           finalDamage -= shieldAbsorbed;
           log += ` 🛡️ Shield absorbed ${shieldAbsorbed} damage.`;
@@ -1436,7 +1467,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           newDefenderState.poisonCount = Math.max(0, (newDefenderState.poisonCount || 0) - 1);
           zombiePoisonCleansed = true;
           log += ` 🔥⚡ Fire/Lightning cleansed 1 Poison card from Zombie! (Poison remaining: ${newDefenderState.poisonCount})`;
-          if (newDefenderState.poisonCount < 5) {
+          if (newDefenderState.poisonCount < 5 && !newDefenderState.isPermanentZombie) {
             newDefenderState.hp = newDefenderState.preZombieHp || 100;
             newDefenderState.isZombie = false;
             if (newDefenderState.preZombieWeakness) {
@@ -1494,7 +1525,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           if (!zombiePoisonCleansed && (newDefenderState.poisonCount >= 5 || newDefenderState.isZombie)) {
             newDefenderState.poisonCount = Math.max(0, newDefenderState.poisonCount - 1);
             log += ` ⚡ Lightning cleansed 1 Poison card from Zombie!`;
-            if (newDefenderState.poisonCount < 5) {
+            if (newDefenderState.poisonCount < 5 && !newDefenderState.isPermanentZombie) {
               newDefenderState.hp = newDefenderState.preZombieHp || 100;
               newDefenderState.isZombie = false;
               if (newDefenderState.preZombieWeakness) {
@@ -1559,8 +1590,17 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       newDefenderState.hasDefendBasic = false;
       newDefenderState.hasDodge = false;
       newDefenderState.hasMisdirect = false;
-      newDefenderState.immuneFire = false;
-      newDefenderState.hasBasicShield = false;
+      if (!newDefenderState.hasFireShield || (newDefenderState.shield || 0) <= 0) {
+        newDefenderState.immuneFire = false;
+      }
+      if ((newDefenderState.shield || 0) <= 0) {
+        newDefenderState.hasBasicShield = false;
+        newDefenderState.hasAdvanceShield = false;
+        newDefenderState.hasFireShield = false;
+      }
+      if (defCard && (typeof defCard === 'string' ? defCard : (defCard?.name || '')).toUpperCase().includes('SACRED')) {
+        newDefenderState.sacredProtection = false;
+      }
       newDefenderState.dodgeCardName = null;
       newDefenderState.flyerNoWeakness = false;
     }
@@ -1639,7 +1679,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     const beforeCount = newAttackerState.poisonCount || 0;
     newAttackerState.poisonCount = Math.max(0, beforeCount - removeCount);
     log += ` Antidote cleansed ${Math.min(beforeCount, removeCount)} Poison card(s).`;
-    if (beforeCount >= 5 && newAttackerState.poisonCount < 5) {
+    if (beforeCount >= 5 && newAttackerState.poisonCount < 5 && !newAttackerState.isPermanentZombie) {
       log += ` Cured from Zombie Mode! Returning to normal player state.`;
       newAttackerState.hp = newAttackerState.preZombieHp || 100;
       newAttackerState.isZombie = false;
@@ -1774,8 +1814,25 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
   // 7. SHIELD CARDS
   else if (cardName.includes('SHIELD')) {
     let sValue = 25;
-    if (cardName.includes('50HP')) sValue = 50;
-    else if (cardName.includes('100HP')) sValue = 100;
+    if (cardName.includes('SACRED')) {
+      sValue = 100;
+      newAttackerState.sacredProtection = true;
+      newAttackerState.poisonCount = 0;
+      newAttackerState.poisonCards = 0;
+      newAttackerState.burnCount = 0;
+      newAttackerState.burnTurns = 0;
+      newAttackerState.isBurning = false;
+    } else if (cardName.includes('100HP') || cardName.includes('ADVANCE')) {
+      sValue = 100;
+      newAttackerState.hasAdvanceShield = true;
+    } else if (cardName.includes('50HP') || cardName.includes('FIRE')) {
+      sValue = 50;
+      newAttackerState.hasFireShield = true;
+      newAttackerState.immuneFire = true;
+    } else if (cardName.includes('25') || cardName.includes('BASIC')) {
+      sValue = 25;
+      newAttackerState.hasBasicShield = true;
+    }
 
     newAttackerState.shield = (newAttackerState.shield || 0) + sValue;
     log += ` Deployed +${sValue} Shield barrier.`;
@@ -1793,13 +1850,22 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       newAttackerState.shield = (newAttackerState.shield || 0) + 100;
       if (cardName.includes('SACRED')) {
         newAttackerState.sacredProtection = true;
-        log += ` ✨ SHIELD SACRED PROTECTION Activated (+100 barrier & negates status effects for 1 turn).`;
+        newAttackerState.poisonCount = 0;
+        newAttackerState.poisonCards = 0;
+        newAttackerState.burnCount = 0;
+        newAttackerState.burnTurns = 0;
+        newAttackerState.isBurning = false;
+        log += ` ✨ SHIELD SACRED PROTECTION Activated (+100 barrier & removes/negates poison, burns & status effects for 1 turn).`;
       } else {
+        newAttackerState.hasAdvanceShield = true;
         log += ` Advanced Shield Barrier Activated (+100 temporary barrier).`;
       }
     } else if (cardName.includes('50HP') || cardName.includes('FIRE') || cardName.includes('FULL GUARD')) {
       newAttackerState.shield = (newAttackerState.shield || 0) + 50;
-      if (cardName.includes('FIRE')) newAttackerState.immuneFire = true;
+      if (cardName.includes('FIRE')) {
+        newAttackerState.hasFireShield = true;
+        newAttackerState.immuneFire = true;
+      }
       log += ` Defense Barrier Activated (+50 temporary barrier).`;
     } else if (cardName.includes('25') || (cardName.includes('BASIC') && cardName.includes('SHIELD'))) {
       newAttackerState.shield = (newAttackerState.shield || 0) + 25;
@@ -2045,7 +2111,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     log,
     extraTurnGranted: cardName === 'TIME MACHINE' || (cardName.includes('LIGHTNING') && isSuccessfulAttack && !boomerangReflected && ((newAttackerState?.hp || 0) > 0)),
     extraTurnsGranted: (cardName.includes('LIGHTNING') && isSuccessfulAttack && !boomerangReflected && ((newAttackerState?.hp || 0) > 0)) ? (cardName.includes('X2') ? 2 : 1) : (cardName === 'TIME MACHINE' ? 1 : 0),
-    triggerAttackX2SecondHit: cardName.includes('ATTACK X2') && !boomerangReflected && !newAttackerState?.retreatedThisTurn && ((newAttackerState?.hp || 0) > 0),
+    triggerAttackX2SecondHit: cardName.includes('ATTACK X2') && !cardName.includes('2ND HIT') && !boomerangReflected && !newAttackerState?.retreatedThisTurn && ((newAttackerState?.hp || 0) > 0),
     triggerXChange: false, // Handled in Arena UI now
     stealActionCard: Boolean(stealActionCard),
     revealTargetHand: Boolean(revealTargetHand),
