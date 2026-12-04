@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -14,7 +14,9 @@ import {
   Lock,
   History,
   Trophy,
-  Shield
+  Shield,
+  Swords,
+  SkipForward
 } from 'lucide-react';
 import './CautionModePage.css';
 import { CHARACTERS, getAssetUrl } from '../game/data/characters';
@@ -29,8 +31,12 @@ import {
 import {
   fetchGameRoom,
   subscribeToGameRoom,
-  joinGameRoomAsCaution
+  joinGameRoomAsCaution,
+  updateGameRoom
 } from '../services/roomService';
+import { advanceTurn, drawRandomCards, checkZombieStatus } from '../game/utils/gameEngine';
+import CardActionModal from '../game/components/CardActionModal';
+import DiceRollerModal from '../game/components/DiceRollerModal';
 import { soundFX } from '../game/utils/audio';
 import { StoreModal } from '../components/StoreModal';
 import QRScannerModal from '../components/QRScannerModal';
@@ -62,6 +68,10 @@ export default function CautionModePage() {
   const [playerHP, setPlayerHP] = useState(100);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState('');
+  const [showCardActionModal, setShowCardActionModal] = useState(false);
+  const [activeDiceCombatData, setActiveDiceCombatData] = useState(null);
+  const [turnError, setTurnError] = useState(null);
+  const lastLocalCautionActionAtRef = useRef(0);
 
   // --------------------------------------------------------------------------
   // 1. INITIAL LOAD & SYSTEM PURCHASE VERIFICATION
@@ -250,8 +260,16 @@ export default function CautionModePage() {
   useEffect(() => {
     if (!isJoined || !connectedRoomCode) return;
 
+    const applyRemoteState = (incomingState) => {
+      if (!incomingState) return;
+      if (incomingState.lastCautionSyncAt && incomingState.lastCautionSyncAt < lastLocalCautionActionAtRef.current) {
+        return;
+      }
+      setRoomGameState(incomingState);
+    };
+
     const unsub = subscribeToGameRoom(connectedRoomCode, (updatedState) => {
-      setRoomGameState(updatedState);
+      applyRemoteState(updatedState);
       setSyncStatus(`Live Sync Active · Room #${connectedRoomCode}`);
     });
 
@@ -259,7 +277,7 @@ export default function CautionModePage() {
       try {
         const res = await fetchGameRoom(connectedRoomCode);
         if (res?.gameState) {
-          setRoomGameState(res.gameState);
+          applyRemoteState(res.gameState);
         }
       } catch (e) {}
     }, 2000);
@@ -308,6 +326,261 @@ export default function CautionModePage() {
   const liveShield = matchedPlayer ? (matchedPlayer.shield ?? 0) : 0;
   const liveLevel = matchedPlayer ? (matchedPlayer.level ?? 1) : 1;
   const cardHistoryLogs = roomGameState?.logs || roomGameState?.history || [];
+
+  const activeTurnIdxForCheck = typeof roomGameState?.activePlayerIndex === 'number'
+    ? roomGameState.activePlayerIndex
+    : -1;
+  const currentTurnPlayerId = roomGameState?.turn
+    || (activeTurnIdxForCheck >= 0 && roomPlayers[activeTurnIdxForCheck] ? roomPlayers[activeTurnIdxForCheck].id : null);
+  const isMyTurn = Boolean(
+    isJoined &&
+    connectedRoomCode &&
+    roomGameState &&
+    currentTurnPlayerId != null &&
+    linkedRoomPlayerId != null &&
+    String(currentTurnPlayerId) === String(linkedRoomPlayerId) &&
+    !matchedPlayer?.isDefeated &&
+    !roomGameState?.winner
+  );
+
+  // Sync Caution Mode player's own turn action back to Score Calculator room
+  const commitRoomStateUpdate = async (nextState) => {
+    if (!connectedRoomCode || !nextState) return;
+    const now = Date.now();
+    lastLocalCautionActionAtRef.current = now;
+    const stampedState = {
+      ...nextState,
+      status: 'active',
+      isLocked: true,
+      lastCautionSyncAt: now
+    };
+    setRoomGameState(stampedState);
+    try {
+      await updateGameRoom(connectedRoomCode, stampedState);
+      setSyncStatus(`Turn synced · Room #${connectedRoomCode}`);
+    } catch (err) {
+      setTurnError('Failed to sync turn to Score Calculator.');
+    }
+  };
+
+  const replaceHandCard = (hand = [], playedInstanceId) => {
+    const idx = hand.findIndex(c => c && c.instanceId === playedInstanceId);
+    const nextHand = [...hand];
+    if (idx !== -1) {
+      nextHand.splice(idx, 1);
+      nextHand.push(...drawRandomCards(1));
+    }
+    return nextHand;
+  };
+
+  const handleCautionClaimET = async () => {
+    if (!isMyTurn || !matchedPlayer || matchedPlayer.claimedTurnET) return;
+    soundFX?.playPowerUp?.();
+    const updatedPlayers = roomPlayers.map(p => (
+      String(p.id) === String(matchedPlayer.id)
+        ? { ...p, energyTokens: Math.min(10, (p.energyTokens || 0) + 1), claimedTurnET: true }
+        : p
+    ));
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: 'Claimed +1 Turn Energy Token (Caution Mode)',
+      type: 'energy',
+      amount: '+1 ET'
+    };
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionEndTurn = async () => {
+    if (!isMyTurn || !roomGameState) return;
+    soundFX?.playMenuHover?.();
+    const nextState = advanceTurn(roomGameState);
+    await commitRoomStateUpdate(nextState);
+  };
+
+  const handleCautionDiscardCard = async (cardToDiscard) => {
+    if (!isMyTurn || !matchedPlayer || !cardToDiscard) return;
+    soundFX?.playCard?.();
+    setShowCardActionModal(false);
+    const updatedPlayers = roomPlayers.map(p => (
+      String(p.id) === String(matchedPlayer.id)
+        ? { ...p, actionCardsHand: replaceHandCard(p.actionCardsHand, cardToDiscard.instanceId), turnActionCompleted: true }
+        : p
+    ));
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: `Discarded ${cardToDiscard.name} & drew replacement (Caution Mode)`,
+      type: 'discard',
+      amount: ''
+    };
+    const nextState = advanceTurn({
+      ...roomGameState,
+      players: updatedPlayers,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+    await commitRoomStateUpdate(nextState);
+  };
+
+  const handleCautionApplyInstantEffect = async ({ type, sourcePlayerId, targetPlayerId, costET = 0, amount = 0, cardName = null, playedInstanceId }) => {
+    if (!isMyTurn || !matchedPlayer) return;
+    setShowCardActionModal(false);
+    setTurnError(null);
+
+    if ((matchedPlayer.energyTokens || 0) < costET) {
+      setTurnError(`Need ${costET} ET, but you have ${matchedPlayer.energyTokens || 0} ET.`);
+      return;
+    }
+
+    soundFX?.playCard?.();
+    let logText = `Played ${cardName || type.toUpperCase()}`;
+    let amtText = '';
+    let grantExtraTurn = false;
+
+    let updatedPlayers = roomPlayers.map(p => {
+      if (String(p.id) === String(sourcePlayerId || matchedPlayer.id)) {
+        const nextP = {
+          ...p,
+          energyTokens: Math.max(0, (p.energyTokens || 0) - costET),
+          actionCardsHand: replaceHandCard(p.actionCardsHand, playedInstanceId),
+          turnActionCompleted: true
+        };
+        if (type === 'heal' || type === 'vitality') {
+          const maxCap = p.maxHp || p.startingHP || 100;
+          const healed = Math.min(maxCap, (p.hp || 0) + (amount || 10));
+          amtText = `+${healed - (p.hp || 0)} HP`;
+          nextP.hp = healed;
+          logText = `Used ${cardName || 'Heal'} (+${amount || 10} HP)`;
+        } else if (type === 'shield') {
+          nextP.shield = (p.shield || 0) + (amount || 25);
+          amtText = `+${amount || 25} Shield`;
+          logText = `Activated ${cardName || 'Shield'} (+${amount || 25} Shield)`;
+        } else if (type === 'antidote') {
+          const cured = Math.min(p.poisonCards || 0, amount || 1);
+          nextP.poisonCards = Math.max(0, (p.poisonCards || 0) - (amount || 1));
+          amtText = `-${cured} Poison`;
+          logText = `Used ${cardName || 'Antidote'} (removed ${cured} Poison)`;
+        } else if (type === 'time_machine') {
+          nextP.extraTurns = (p.extraTurns || 0) + 1;
+          grantExtraTurn = true;
+          logText = 'Played TIME MACHINE (+1 Extra Turn)';
+        }
+        return checkZombieStatus(nextP);
+      }
+      return p;
+    });
+
+    if (targetPlayerId && String(targetPlayerId) !== String(matchedPlayer.id)) {
+      updatedPlayers = updatedPlayers.map(p => {
+        if (String(p.id) === String(targetPlayerId)) {
+          const nextT = { ...p };
+          if (type === 'poison') {
+            const stacks = amount || 1;
+            const dmg = stacks * 10;
+            nextT.poisonCards = (nextT.poisonCards || 0) + stacks;
+            nextT.hp = Math.max(0, (nextT.hp || 0) - dmg);
+            amtText = `-${dmg} HP · +${stacks} Poison`;
+            logText = `Inflicted ${cardName || 'Poison'} on ${p.name}`;
+          } else if (type === 'sleepy') {
+            nextT.sleepTurns = (nextT.sleepTurns || 0) + (amount || 1);
+            logText = `Put ${p.name} to sleep (${amount || 1} turn)`;
+          } else if (type === 'freeze') {
+            nextT.isFrozen = true;
+            nextT.freezeTurns = (nextT.freezeTurns || 0) + (amount || 1);
+            logText = `Froze ${p.name} (${amount || 1} turn)`;
+          }
+          return checkZombieStatus(nextT);
+        }
+        return p;
+      });
+    }
+
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: `${logText}${grantExtraTurn ? ' (Extra Turn!)' : ''}`,
+      type: type || 'action',
+      amount: amtText
+    };
+
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionInitiateCombat = ({ attacker, defender, actionCard, characterMove, amplifyBonus = 0, isBackStab = false }) => {
+    setShowCardActionModal(false);
+    setTurnError(null);
+    const totalET = (actionCard?.costET || 0) + (characterMove?.costET || 0);
+    if ((attacker?.energyTokens || 0) < totalET) {
+      setTurnError(`Insufficient ET! Need ${totalET} ET, have ${attacker?.energyTokens || 0} ET.`);
+      return;
+    }
+    setActiveDiceCombatData({
+      attacker,
+      defender,
+      actionCard,
+      characterMove,
+      amplifyBonus,
+      totalET,
+      playerCount: roomPlayers.length,
+      isBackStab
+    });
+  };
+
+  const handleCautionCombatComplete = async ({ combatData, result }) => {
+    setActiveDiceCombatData(null);
+    if (!roomGameState || !matchedPlayer) return;
+
+    const { attacker, defender, actionCard, characterMove, totalET } = combatData;
+    const damage = result?.damageDealt || 0;
+
+    const updatedPlayers = roomPlayers.map(p => {
+      if (String(p.id) === String(attacker.id)) {
+        const nextA = {
+          ...p,
+          energyTokens: Math.max(0, (p.energyTokens || 0) - (totalET || 0)),
+          actionCardsHand: replaceHandCard(p.actionCardsHand, actionCard?.instanceId),
+          turnActionCompleted: true
+        };
+        return checkZombieStatus(nextA);
+      }
+      if (defender && String(p.id) === String(defender.id)) {
+        let nextHp = Math.max(0, (p.hp || 0) - damage);
+        const nextD = {
+          ...p,
+          hp: nextHp,
+          isDefeated: nextHp <= 0,
+          poisonCards: (p.poisonCards || 0) + (result?.poisonStacks || 0),
+          burnCount: (p.burnCount || 0) + (result?.isMiss ? 0 : (result?.burnStacks || 0))
+        };
+        return checkZombieStatus(nextD);
+      }
+      return p;
+    });
+
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: attacker.name,
+      action: result?.isMiss
+        ? `Attacked ${defender?.name || 'Opponent'} with ${characterMove?.name || actionCard?.name} — MISSED!`
+        : `Attacked ${defender?.name || 'Opponent'} with ${characterMove?.name || actionCard?.name} for -${damage} HP`,
+      type: result?.isMiss ? 'miss' : 'attack',
+      amount: damage > 0 ? `-${damage} HP` : ''
+    };
+
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
 
   return (
     <div className="caution-container">
@@ -683,6 +956,71 @@ export default function CautionModePage() {
                 </div>
               </div>
 
+              {/* YOUR TURN CONTROLS — Caution Mode player plays their own turn */}
+              {isMyTurn && (
+                <div className="caution-panel" style={{
+                  borderColor: '#39ff14',
+                  background: 'linear-gradient(135deg, rgba(57, 255, 20, 0.14) 0%, rgba(6, 11, 24, 0.95) 100%)',
+                  boxShadow: '0 0 22px rgba(57, 255, 20, 0.22)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ color: '#39ff14', fontWeight: '900', fontSize: '0.95rem', letterSpacing: '0.8px' }}>
+                      ⚡ IT&apos;S YOUR TURN — PLAY YOUR OWN ACTION!
+                    </span>
+                    {matchedPlayer?.turnActionCompleted && (
+                      <span style={{ fontSize: '0.76rem', color: '#FBC80D', fontWeight: '800' }}>
+                        Action Done · Click End Turn ➔
+                      </span>
+                    )}
+                  </div>
+
+                  {turnError && (
+                    <div style={{ color: '#ff7777', fontSize: '0.82rem', fontWeight: '700' }}>
+                      ⚠️ {turnError}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {!matchedPlayer?.claimedTurnET && (
+                      <button
+                        className="caution-secondary-btn"
+                        onClick={handleCautionClaimET}
+                        style={{ borderColor: '#FBC80D', color: '#FBC80D', flex: '1 1 120px' }}
+                      >
+                        <Zap size={15} />
+                        <span>CLAIM +1 ET</span>
+                      </button>
+                    )}
+
+                    <button
+                      className="caution-cta-btn"
+                      disabled={Boolean(matchedPlayer?.turnActionCompleted)}
+                      onClick={() => setShowCardActionModal(true)}
+                      style={{ flex: '2 1 160px' }}
+                    >
+                      <Swords size={16} />
+                      <span>PLAY ACTION CARD</span>
+                    </button>
+
+                    <button
+                      className="caution-secondary-btn"
+                      onClick={handleCautionEndTurn}
+                      style={{
+                        flex: '1 1 130px',
+                        borderColor: matchedPlayer?.turnActionCompleted ? '#39ff14' : 'rgba(255,255,255,0.28)',
+                        color: matchedPlayer?.turnActionCompleted ? '#39ff14' : '#ffffff'
+                      }}
+                    >
+                      <SkipForward size={15} />
+                      <span>END TURN</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Combined Live Scoreboard (Turn Order + Active Turn) */}
               {(() => {
                 const activeTurnIdx = typeof roomGameState?.activePlayerIndex === 'number'
@@ -891,6 +1229,25 @@ export default function CautionModePage() {
           </div>
         )}
       </main>
+
+      {showCardActionModal && matchedPlayer && (
+        <CardActionModal
+          activePlayer={matchedPlayer}
+          allPlayers={roomPlayers}
+          onClose={() => setShowCardActionModal(false)}
+          onInitiateCombat={handleCautionInitiateCombat}
+          onApplyInstantEffect={handleCautionApplyInstantEffect}
+          onDiscardCard={handleCautionDiscardCard}
+        />
+      )}
+
+      {activeDiceCombatData && (
+        <DiceRollerModal
+          combatData={activeDiceCombatData}
+          onCombatComplete={handleCautionCombatComplete}
+          onClose={() => setActiveDiceCombatData(null)}
+        />
+      )}
 
       {isStoreOpen && (
         <StoreModal

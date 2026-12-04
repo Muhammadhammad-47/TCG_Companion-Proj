@@ -5,7 +5,7 @@ import { generateFateDeck } from '../data/fateCards';
 import { resolveDiceCombat, advanceTurn, checkZombieStatus, drawRandomCards } from '../utils/gameEngine';
 import { tradeWithAlly, generatePurchasedCharacterMoves, createExileRelationship } from '../kontrola/KontrolaEngine';
 import { soundFX } from '../utils/audio';
-import { createGameRoom, updateGameRoom } from '../../services/roomService';
+import { createGameRoom, updateGameRoom, fetchGameRoom, subscribeToGameRoom } from '../../services/roomService';
 import WinnerModal from './WinnerModal';
 import AdModal from '../../components/AdModal';
 import DiceRollerModal from './DiceRollerModal';
@@ -154,6 +154,8 @@ export default function BattleArena({
   const [isStoreOpen, setIsStoreOpen] = useState(false);
   const [roomCode, setRoomCode] = useState(initialRoomCode); // Room code for persistence
   const [roomPersistenceError, setRoomPersistenceError] = useState(null);
+  const lastCautionSyncAtRef = useRef(0);
+  const skipNextRoomPushRef = useRef(false);
   const inviteTimeoutRef = useRef(null); // FIX #1: Track alliance invite timeout
   const [preselectedAllianceTargetId, setPreselectedAllianceTargetId] = useState(null); // FIX #4: Track target from SOUL ALLIANCE card
   const [localChatMessages, setLocalChatMessages] = useState([
@@ -188,6 +190,7 @@ export default function BattleArena({
   const players = gameState?.players || [];
   const activeIdx = gameState?.activePlayerIndex || 0;
   const activePlayer = players[activeIdx] || players[0] || { name: 'Player 1', characterId: 'chynaman', hp: 100, energyTokens: 5, crystals: 1, poisonCards: 0 };
+  const isCautionPlayersTurn = Boolean(activePlayer?.isCautionMode || activePlayer?.isRemote);
   const isZombie = activePlayer?.isZombie;
   const activeChar = isZombie ? ZOMBIE_PROFILE : (CHARACTERS[activePlayer?.characterId] || CHARACTERS.chynaman);
   const turnNum = gameState?.turnNumber || 1;
@@ -255,6 +258,10 @@ export default function BattleArena({
   // EFFECT: Immediately persist game state to room (150ms debounce) for real-time Caution Mode & room sync
   useEffect(() => {
     if (!roomCode || !gameState) return;
+    if (skipNextRoomPushRef.current) {
+      skipNextRoomPushRef.current = false;
+      return;
+    }
 
     const debounceTimer = setTimeout(async () => {
       const result = await updateGameRoom(roomCode, {
@@ -269,6 +276,33 @@ export default function BattleArena({
 
     return () => clearTimeout(debounceTimer);
   }, [roomCode, gameState]);
+
+  // EFFECT: Two-way sync — listen for remote Caution Mode player turn updates
+  useEffect(() => {
+    if (!roomCode) return;
+
+    const applyRemoteCautionState = (remoteState) => {
+      if (!remoteState || !remoteState.lastCautionSyncAt) return;
+      if (remoteState.lastCautionSyncAt > lastCautionSyncAtRef.current) {
+        lastCautionSyncAtRef.current = remoteState.lastCautionSyncAt;
+        skipNextRoomPushRef.current = true;
+        setGameState(remoteState);
+      }
+    };
+
+    const unsub = subscribeToGameRoom(roomCode, applyRemoteCautionState);
+    const poll = setInterval(async () => {
+      try {
+        const res = await fetchGameRoom(roomCode);
+        if (res?.gameState) applyRemoteCautionState(res.gameState);
+      } catch (e) {}
+    }, 2000);
+
+    return () => {
+      unsub?.();
+      clearInterval(poll);
+    };
+  }, [roomCode, setGameState]);
 
   useEffect(() => {
     if (!lastSnapshotTime || historyStack.length === 0) return;
@@ -2246,7 +2280,7 @@ export default function BattleArena({
             </div>
 
             {/* ET Claim reminder button */}
-            {!activePlayer.claimedTurnET && (
+            {!activePlayer.claimedTurnET && !isCautionPlayersTurn && (
               <button
                 onClick={handleClaimTurnET}
                 style={{
@@ -2912,6 +2946,25 @@ export default function BattleArena({
               </div>
 
               {/* Single-Row Unified Combat Action Deck */}
+              {isCautionPlayersTurn && (
+                <div style={{
+                  width: '100%',
+                  maxWidth: '680px',
+                  marginTop: '12px',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  background: 'rgba(0, 240, 255, 0.12)',
+                  border: '1.5px solid #00f0ff',
+                  color: '#00f0ff',
+                  fontSize: '0.84rem',
+                  fontWeight: '900',
+                  textAlign: 'center',
+                  letterSpacing: '0.5px'
+                }}>
+                  📡 REMOTE CAUTION TURN: Waiting for {activePlayer.name} to play their own turn...
+                </div>
+              )}
+
               <div
                 className="hand-cards-deck"
                 style={{
@@ -2925,9 +2978,9 @@ export default function BattleArena({
               >
                 <button
                   className="btn-play-card-cta"
-                  disabled={activePlayer.turnActionCompleted}
+                  disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
                   onClick={() => setShowCardActionModal(true)}
-                  style={{ opacity: activePlayer.turnActionCompleted ? 0.4 : 1, cursor: activePlayer.turnActionCompleted ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #FBC80D, #0077ff)', color: '#000', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                  style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #FBC80D, #0077ff)', color: '#000', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
                 >
                   <Swords size={16} />
                   <span>PLAY ACTION CARD</span>
@@ -2935,14 +2988,14 @@ export default function BattleArena({
 
                 <button
                   className="btn-play-card-cta"
-                  disabled={activePlayer.turnActionCompleted}
+                  disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
                   onClick={() => handleInitiateCombat({
                     attacker: activePlayer,
                     defender: defaultTarget,
                     actionCard: { id: 'atk_basic', name: 'Attack', costET: 0 },
                     characterMove: activeChar.moves?.[0] || { name: 'Basic Attack', baseAP: 25, type: 'flat' }
                   })}
-                  style={{ opacity: activePlayer.turnActionCompleted ? 0.4 : 1, cursor: activePlayer.turnActionCompleted ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #ff0055, #ff5500)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                  style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #ff0055, #ff5500)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
                 >
                   <Dices size={16} />
                   <span>ROLL COMBAT DICE</span>
@@ -2950,9 +3003,9 @@ export default function BattleArena({
 
                 <button
                   className="btn-play-card-cta"
-                  disabled={activePlayer.turnActionCompleted}
+                  disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
                   onClick={() => setShowDiscardModal(true)}
-                  style={{ opacity: activePlayer.turnActionCompleted ? 0.4 : 1, cursor: activePlayer.turnActionCompleted ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #999999, #666666)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                  style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #999999, #666666)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
                 >
                   <Trash2 size={16} />
                   <span>DISCARD CARD</span>
@@ -3142,14 +3195,17 @@ export default function BattleArena({
               </div>
             )}
             <button
-              className={`btn-end-turn-cta ${activePlayer.turnActionCompleted ? 'flashing-end-turn-cta' : ''}`}
+              className={`btn-end-turn-cta ${activePlayer.turnActionCompleted && !isCautionPlayersTurn ? 'flashing-end-turn-cta' : ''}`}
+              disabled={isCautionPlayersTurn}
               style={{
-                boxShadow: activePlayer.turnActionCompleted ? '0 0 20px #39ff14' : 'none',
-                border: activePlayer.turnActionCompleted ? '2px solid #39ff14' : 'none'
+                boxShadow: activePlayer.turnActionCompleted && !isCautionPlayersTurn ? '0 0 20px #39ff14' : 'none',
+                border: activePlayer.turnActionCompleted && !isCautionPlayersTurn ? '2px solid #39ff14' : 'none',
+                opacity: isCautionPlayersTurn ? 0.45 : 1,
+                cursor: isCautionPlayersTurn ? 'not-allowed' : 'pointer'
               }}
               onClick={handleEndTurn}
             >
-              <span>END TURN ({activePlayer.name})</span>
+              <span>{isCautionPlayersTurn ? `WAITING FOR ${activePlayer.name} (CAUTION)` : `END TURN (${activePlayer.name})`}</span>
             </button>
           </div>
         </footer>
