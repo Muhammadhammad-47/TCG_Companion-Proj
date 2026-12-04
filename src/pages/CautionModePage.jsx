@@ -222,10 +222,11 @@ export default function CautionModePage() {
     try {
       const selectedCharObj = CHARACTERS[selectedCharacterId] || ownedCards[0] || CHARACTERS.chynaman;
       const cautionPlayerPayload = {
-        id: currentUser?.id || `caution_${Date.now()}`,
+        id: currentUser?.id ? `caution_${currentUser.id}` : `caution_${Date.now()}`,
         name: userProfile?.username || userProfile?.display_name || selectedCharObj?.name || 'Remote Duelist',
         characterId: selectedCharObj?.id || 'chynaman',
         startingHP: selectedCharObj?.baseHP || 100,
+        maxHP: selectedCharObj?.maxHP || 200,
         actionCardsHand: drawRandomCards(10)
       };
 

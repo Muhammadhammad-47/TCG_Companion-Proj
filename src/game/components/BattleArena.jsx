@@ -191,9 +191,12 @@ export default function BattleArena({
   const activeIdx = gameState?.activePlayerIndex || 0;
   const activePlayer = players[activeIdx] || players[0] || { name: 'Player 1', characterId: 'chynaman', hp: 100, energyTokens: 5, crystals: 1, poisonCards: 0 };
   const isCautionPlayersTurn = Boolean(
-    activePlayer?.isCautionMode ||
-    activePlayer?.isRemote ||
-    (gameState?.cautionPlayerIds || []).includes(String(activePlayer?.id))
+    !activePlayer?.isCaptain &&
+    (
+      activePlayer?.isCautionMode ||
+      activePlayer?.isRemote ||
+      (gameState?.cautionPlayerIds || []).includes(String(activePlayer?.id))
+    )
   );
 
   // Auto-close Captain action modals if turn transitions to a Caution Mode player
@@ -2496,7 +2499,22 @@ export default function BattleArena({
                       </div>
 
                       <div className="arena-score-meta" style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, flexWrap: 'wrap' }}>
+                          {isActive && (
+                            <span style={{
+                              fontSize: '0.58rem',
+                              fontWeight: '900',
+                              padding: '1px 6px',
+                              borderRadius: '999px',
+                              background: 'rgba(57, 255, 20, 0.2)',
+                              border: '1px solid #39ff14',
+                              color: '#39ff14',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0
+                            }}>
+                              ▶ TURN
+                            </span>
+                          )}
                           <strong className="arena-player-name" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'block', maxWidth: '115px' }}>{p.name}</strong>
                           {(p.isCautionMode || p.isRemote || (gameState?.cautionPlayerIds || []).includes(String(p.id))) && (
                             <span
@@ -2926,7 +2944,7 @@ export default function BattleArena({
                         <Heart size={15} color="var(--neon-pink)" fill="var(--neon-pink)" />
                         <span style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.85)' }}>HP</span>
                       </div>
-                      <strong style={{ fontSize: '0.95rem', color: '#fff' }}>{activePlayer.hp} / {activePlayer.maxHP}</strong>
+                      <strong style={{ fontSize: '0.95rem', color: '#fff' }}>{activePlayer.hp} / {activePlayer.maxHP || activeChar.maxHP || 200}</strong>
                     </div>
 
                     {/* Level Display */}
