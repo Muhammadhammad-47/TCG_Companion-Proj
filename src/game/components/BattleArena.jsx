@@ -282,10 +282,13 @@ export default function BattleArena({
     }
 
     const debounceTimer = setTimeout(async () => {
+      const activeTurnPlayer = gameState.players?.[gameState.activePlayerIndex || 0];
       const result = await updateGameRoom(roomCode, {
         ...gameState,
+        turn: activeTurnPlayer?.id || gameState.turn,
         status: 'active',
-        isLocked: true
+        isLocked: true,
+        lastCaptainSyncAt: Date.now()
       });
       if (result.error) {
         console.warn('Failed to persist game state:', result.error);
@@ -305,7 +308,10 @@ export default function BattleArena({
         const prevPlayers = prev?.players || [];
         const newCautionPlayers = Array.isArray(remoteState.players)
           ? remoteState.players.filter(rp => (
-              rp && (rp.isCautionMode || rp.isRemote) && !prevPlayers.some(lp => String(lp.id) === String(rp.id))
+              rp && (rp.isCautionMode || rp.isRemote) && !prevPlayers.some(lp =>
+                String(lp.id) === String(rp.id) ||
+                ((lp.isCautionMode || lp.isRemote) && lp.name && rp.name && lp.name.trim().toLowerCase() === rp.name.trim().toLowerCase())
+              )
             ))
           : [];
         const remoteHasNewCaution = newCautionPlayers.length > 0;

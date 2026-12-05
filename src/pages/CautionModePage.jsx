@@ -276,7 +276,8 @@ export default function CautionModePage() {
 
     const applyRemoteState = (incomingState) => {
       if (!incomingState) return;
-      if (incomingState.lastCautionSyncAt && incomingState.lastCautionSyncAt < lastLocalCautionActionAtRef.current) {
+      const remoteVersionTs = Math.max(incomingState.lastCaptainSyncAt || 0, incomingState.lastCautionSyncAt || 0);
+      if (remoteVersionTs > 0 && remoteVersionTs < lastLocalCautionActionAtRef.current) {
         return;
       }
       if (linkedRoomPlayerId && Array.isArray(incomingState.players)) {

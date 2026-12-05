@@ -154,6 +154,7 @@ export default function GamePage() {
     initialState.turnDuration = turnTimerDuration;
     initialState.status = 'active';
     initialState.isLocked = true;
+    initialState.lastCaptainSyncAt = Date.now();
     initialState.maxPlayers = Object.keys(CHARACTERS).length;
     setActiveRoomCode(roomCode);
     if (roomCode) {

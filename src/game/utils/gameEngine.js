@@ -21,8 +21,11 @@ export function createInitialGameState(playerConfigs) {
     const characterHP = lvl1Data.hp;
     
     return {
-      id: `player_${idx + 1}`,
+      id: (cfg.isCautionMode || cfg.isRemote) && cfg.id ? cfg.id : `player_${idx + 1}`,
       name: cfg.name || `Player ${idx + 1}`,
+      isCautionMode: Boolean(cfg.isCautionMode),
+      isRemote: Boolean(cfg.isRemote),
+      isCaptain: Boolean(cfg.isCaptain),
       characterId: characterId,
       customAvatar: cfg.customAvatar || null,
       level: 1, // Character level starts at 1
@@ -58,7 +61,7 @@ export function createInitialGameState(playerConfigs) {
       retreatSpeed: charData?.retreatSpeed || 1,
       claimedTurnET: false,
       turnActionCompleted: false,
-      actionCardsHand: drawRandomCards(10),
+      actionCardsHand: (Array.isArray(cfg.actionCardsHand) && cfg.actionCardsHand.length > 0) ? cfg.actionCardsHand : drawRandomCards(10),
       burnExtinguishRoll: false, // Flag for per-turn burn extinguish check
       flyerNoWeakness: false, // Flag for ANIME EXPRESS TV (FLYER card) - no weakness for one turn
       stats: {
