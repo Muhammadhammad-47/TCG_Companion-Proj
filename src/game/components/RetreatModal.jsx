@@ -5,7 +5,8 @@ import { Wind, X, Dices, Check } from 'lucide-react';
 
 export default function RetreatModal({ player, onClose, onCompleteRetreat }) {
   const char = CHARACTERS[player.characterId] || CHARACTERS.chynaman;
-  const targetRoll = player.isZombie ? 5 : (char.retreatTarget || 3);
+  const baseTargetRoll = player.isZombie ? 5 : (char.retreatTarget || 3);
+  const targetRoll = Math.max(1, baseTargetRoll - (player.retreatTargetBonus || 0));
 
   const [isRolling, setIsRolling] = useState(false);
   const [dieRoll, setDieRoll] = useState(1);
@@ -49,7 +50,7 @@ export default function RetreatModal({ player, onClose, onCompleteRetreat }) {
   return (
     <div
       style={{
-        position: 'absolute',
+        position: 'fixed',
         inset: 0,
         width: '100%',
         height: '100%',

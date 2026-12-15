@@ -316,7 +316,7 @@ export const ACTION_CARDS = [
     icon: '⭐⭐',
     color: '#ffd700',
     minLevel: 2,
-    desc: 'Gain vital energy to unlock Level 3 (0 ET). Requires Level 2+.'
+    desc: 'Gain +20 HP vital energy to unlock Level 3 (0 ET). Note: Cannot be used until Level 2.'
   },
   {
     id: 'vitality_v30',
@@ -326,7 +326,7 @@ export const ACTION_CARDS = [
     icon: '⭐⭐⭐',
     color: '#ffd700',
     minLevel: 3,
-    desc: 'Gain vital energy to unlock Level 4 (0 ET). Requires Level 3+.'
+    desc: 'Gain +30 HP vital energy to unlock Level 4 (0 ET). Note: Cannot be used until Level 3.'
   },
   {
     id: 'vitality_v40',
@@ -336,16 +336,7 @@ export const ACTION_CARDS = [
     icon: '⭐⭐⭐⭐',
     color: '#ffd700',
     minLevel: 4,
-    desc: 'Gain vital energy to unlock Level 5 (0 ET). Requires Level 4+.'
-  },
-  {
-    id: 'kontrol_card',
-    name: 'KONTROL',
-    type: 'KONTROL',
-    costET: 2,
-    icon: '🎮',
-    color: '#9d4edd',
-    desc: 'Take direct control of opponent. Swap 1 action card from their hand with one from yours (2 ET). Character ability activation.'
+    desc: 'Gain +40 HP vital energy to unlock Level 5 (0 ET). Note: Cannot be used until Level 4.'
   }
 ];
 

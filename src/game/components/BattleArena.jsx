@@ -2,10 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { CHARACTERS, ZOMBIE_PROFILE, getAssetUrl, CHARACTER_LEVEL_MATRIX, getCharacterLevelData } from '../data/characters';
 import { ACTION_CARDS, GAME_LIMITS } from '../data/cards';
 import { generateFateDeck } from '../data/fateCards';
-import { resolveDiceCombat, advanceTurn, checkZombieStatus, drawRandomCards } from '../utils/gameEngine';
+import { resolveDiceCombat, advanceTurn, checkZombieStatus, drawRandomCards, resolveFateCardEffect } from '../utils/gameEngine';
 import { tradeWithAlly, generatePurchasedCharacterMoves, createExileRelationship } from '../kontrola/KontrolaEngine';
 import { soundFX } from '../utils/audio';
 import { createGameRoom, updateGameRoom, fetchGameRoom, subscribeToGameRoom } from '../../services/roomService';
+import { matchConsoleLogService } from '../../services/matchConsoleLogService';
 import WinnerModal from './WinnerModal';
 import AdModal from '../../components/AdModal';
 import DiceRollerModal from './DiceRollerModal';
@@ -37,6 +38,7 @@ import LevelDisplay from './LevelDisplay';
 import LevelRequirementModal from './LevelRequirementModal';
 import MusicPlayer from './MusicPlayer';
 import CrystalSplitModal from './CrystalSplitModal';
+import FateCardModal from './FateCardModal';
 import { Chat } from '../../App';
 
 import {
@@ -44,7 +46,7 @@ import {
   Clock, Play, Heart, Trophy, Crown, Dices,
   MessageSquare, Eye, Layers, ScrollText, FlaskConical,
   Maximize2, Minimize2, Sparkles, ChevronRight, Activity,
-  X, Send, CheckCircle2, Flame, RefreshCw, AlertTriangle, HelpCircle, Trash2, Upload, ShoppingBag, Lock
+  X, Send, CheckCircle2, Flame, RefreshCw, AlertTriangle, HelpCircle, Trash2, Upload, ShoppingBag, Lock, ArrowLeft
 } from 'lucide-react';
 
 export default function BattleArena({
@@ -62,6 +64,7 @@ export default function BattleArena({
   onOpenNewMatch,
   onOpenRules,
   onGoToMenu,
+  onGoToMainHub,
   initialRoomCode = null
 }) {
   // Modals state
@@ -173,6 +176,7 @@ export default function BattleArena({
   const [activeBlitzData, setActiveBlitzData] = useState(null);
   const [activeRetreatData, setActiveRetreatData] = useState(null);
   const [isReserveModalOpen, setIsReserveModalOpen] = useState(false);
+  const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
   const [isReserveQRScannerOpen, setIsReserveQRScannerOpen] = useState(false);
   const [isCharCardsQRScannerOpen, setIsCharCardsQRScannerOpen] = useState(false);
 
@@ -213,6 +217,51 @@ export default function BattleArena({
   const activeChar = isZombie ? ZOMBIE_PROFILE : (CHARACTERS[activePlayer?.characterId] || CHARACTERS.chynaman);
   const turnNum = gameState?.turnNumber || 1;
   const roundNum = gameState?.roundNumber || 1;
+  const turnDurationSec = gameState?.turnDuration || 60;
+  const [turnSecondsLeft, setTurnSecondsLeft] = useState(turnDurationSec);
+  const hasPausedTurnModal = Boolean(
+    activeDiceCombatData ||
+    gameState?.pendingCombat ||
+    activeKontrolData ||
+    activeBlitzData ||
+    activeRetreatData ||
+    showXChangeModal ||
+    showReviveModal ||
+    isReserveModalOpen ||
+    isFateCardModalOpen
+  );
+
+  // Synchronized Turn Timer (pauses during active dice combat, modals, or match end)
+  useEffect(() => {
+    setTurnSecondsLeft(turnDurationSec);
+  }, [activeIdx, turnNum, turnDurationSec]);
+
+  useEffect(() => {
+    if (!gameState || gameState.winner || hasPausedTurnModal) return;
+    const interval = setInterval(() => {
+      setTurnSecondsLeft((prev) => {
+        if (prev <= 1) {
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [activeIdx, turnNum, Boolean(gameState?.winner), hasPausedTurnModal]);
+
+  // Auto-advance turn when timer reaches 0 on Captain/local turn
+  useEffect(() => {
+    if (turnSecondsLeft !== 0 || isCautionPlayersTurn || !gameState || gameState.winner || hasPausedTurnModal) return;
+    setShowCardActionModal(false);
+    setShowCardZoneModal(false);
+    setShowDiscardModal(false);
+    setIsReserveModalOpen(false);
+    const nextState = advanceTurn(gameState);
+    setGameState({
+      ...nextState,
+      turnStartedAt: Date.now()
+    });
+  }, [turnSecondsLeft, isCautionPlayersTurn, gameState, hasPausedTurnModal]);
   const matchLogs = gameState?.history || [];
 
   // Default target is the next available non-defeated player
@@ -273,6 +322,21 @@ export default function BattleArena({
     }
   }, []); // Only run once on mount
 
+  // EFFECT: Register Score Calculator Captain logging so Score Calculator matches save to Match History & Console Logs
+  useEffect(() => {
+    if (!roomCode) return;
+    const captain = players[0] || activePlayer;
+    matchConsoleLogService.setMatchContext({
+      roomCode,
+      playerId: captain?.id || 'captain',
+      playerName: captain?.name || 'Captain',
+      role: 'CAPTAIN'
+    });
+    return () => {
+      matchConsoleLogService.clearMatchContext();
+    };
+  }, [roomCode]);
+
   // EFFECT: Immediately persist game state to room (150ms debounce) for real-time Caution Mode & room sync
   useEffect(() => {
     if (!roomCode || !gameState) return;
@@ -328,6 +392,7 @@ export default function BattleArena({
               energyTokens: rp.energyTokens ?? 5,
               crystals: rp.crystals ?? 1,
               shield: rp.shield ?? 0,
+              maxShield: rp.maxShield ?? rp.shield ?? 0,
               level: rp.level ?? 1,
               poisonCards: rp.poisonCards ?? 0,
               burnCount: rp.burnCount ?? 0,
@@ -540,24 +605,35 @@ export default function BattleArena({
 
     const currentPlayers = gameState.players || [];
     const attacker = currentPlayers.find(p => p.id === xChangeModalData.initiatorId) || currentPlayers[activeIdx];
-    const defender = currentPlayers.find(p => p.id !== attacker.id && (p.actionCardsHand?.length > 0));
+    const defender = (xChangeModalData.defenderId && currentPlayers.find(p => p.id === xChangeModalData.defenderId))
+      || currentPlayers.find(p => p.id !== attacker.id && (p.actionCardsHand?.length > 0));
 
     if (attacker && defender) {
+      const playedId = xChangeModalData.playedInstanceId;
+      const isSameCard = (a, b) => (a?.instanceId && b?.instanceId) ? a.instanceId === b.instanceId : a === b;
       const updatedPlayers = currentPlayers.map(p => {
         if (p.id === attacker.id) {
-          const newHand = (p.actionCardsHand || []).filter(c => c.id !== exchangeData.attackerCard.id && c.instanceId !== exchangeData.attackerCard.instanceId);
+          let newHand = (p.actionCardsHand || []).filter(c => !isSameCard(c, exchangeData.attackerCard) && (!playedId || c.instanceId !== playedId));
+          if (playedId) newHand.push(...drawRandomCards(1));
           newHand.push(exchangeData.defenderCard);
-          return { ...p, actionCardsHand: newHand };
+          return { ...p, actionCardsHand: newHand, turnActionCompleted: true };
         }
         if (p.id === defender.id) {
-          const newHand = (p.actionCardsHand || []).filter(c => c.id !== exchangeData.defenderCard.id && c.instanceId !== exchangeData.defenderCard.instanceId);
+          const newHand = (p.actionCardsHand || []).filter(c => !isSameCard(c, exchangeData.defenderCard));
           newHand.push(exchangeData.attackerCard);
           return { ...p, actionCardsHand: newHand };
         }
         return p;
       });
 
-      setGameState({ ...gameState, players: updatedPlayers });
+      const xChangeLog = {
+        turn: gameState.turnNumber || 1,
+        actor: attacker.name,
+        action: `Used X-CHANGE FULL with ${defender.name}: traded "${exchangeData.attackerCard.name}" for "${exchangeData.defenderCard.name}"`,
+        type: 'xchange',
+        amount: '🔄'
+      };
+      setGameState({ ...gameState, players: updatedPlayers, history: [xChangeLog, ...(gameState.history || [])] });
 
       setLocalChatMessages(prev => [...prev, {
         id: `xchange_${Date.now()}`,
@@ -839,7 +915,17 @@ export default function BattleArena({
       return;
     }
 
-    setActiveDiceCombatData({
+    const isRemoteDefender = Boolean(
+      roomCode && defender && (
+        defender.isCautionMode ||
+        defender.isRemote ||
+        (gameState?.cautionPlayerIds || []).includes(String(defender.id))
+      )
+    );
+    const combatPayload = {
+      combatId: `combat_${Date.now()}`,
+      attackerId: attacker.id,
+      defenderId: defender?.id,
       attacker,
       defender,
       actionCard,
@@ -847,8 +933,22 @@ export default function BattleArena({
       amplifyBonus,
       totalET,
       playerCount: players.length,
-      isBackStab
-    });
+      isBackStab,
+      phase: 'clash',
+      hasAttackerRolled: false,
+      hasDefenderRolled: false,
+      clashAtkDice: [3, 4],
+      clashDefDice: [3, 3],
+      multDie: 3,
+      doublesAlert: false,
+      result: null,
+      updatedAt: Date.now()
+    };
+
+    setActiveDiceCombatData(combatPayload);
+    if (isRemoteDefender) {
+      setGameState(prev => (prev ? { ...prev, pendingCombat: combatPayload } : prev));
+    }
   };
 
   // Complete Combat Clash resolution from DiceRollerModal
@@ -954,9 +1054,9 @@ export default function BattleArena({
           extraTurns += result.extraTurnsGranted;
         }
 
-        // Consume 1 Character Card Move if attack used a character move
+        // Consume 1 Character Card Move only if attack actually used a character move (not standalone Fire Flame / Lightning / Poison / Back Stab)
         let updatedCharMoves = p.characterCardMoves ? [...p.characterCardMoves] : [];
-        if (updatedCharMoves.length > 0) {
+        if (characterMove && updatedCharMoves.length > 0) {
           const moveIdx = updatedCharMoves.findIndex(m => m.id === characterMove?.id || m.name === characterMove?.name);
           if (moveIdx !== -1) {
             updatedCharMoves.splice(moveIdx, 1);
@@ -986,6 +1086,7 @@ export default function BattleArena({
           }
         }
 
+        const drawnAtkFate = result?.atkDoubles ? generateFateDeck()[0] : null;
         return {
           ...p,
           hp: attackerHP,
@@ -998,6 +1099,7 @@ export default function BattleArena({
           energyTokens: Math.max(0, p.energyTokens - totalET) + stolenET,
           extraTurns,
           characterCardMoves: updatedCharMoves,
+          fateCardsHand: drawnAtkFate ? [...(p.fateCardsHand || []), drawnAtkFate] : (p.fateCardsHand || []),
           turnActionCompleted: true,
           actionCardsHand: newHand,
           stats: {
@@ -1039,6 +1141,7 @@ export default function BattleArena({
           energyTokens: Math.max(0, (p.energyTokens || 0) - stolenET),
           shield: result.newShield,
           ...(result.newShield <= 0 ? {
+            maxShield: 0,
             hasBasicShield: false,
             hasAdvanceShield: false,
             hasFireShield: false,
@@ -1048,6 +1151,7 @@ export default function BattleArena({
           poisonCards: nextPoison,
           justPoisoned: targetPoisonChange > 0 ? true : p.justPoisoned,
           burnCount: nextBurn,
+          fateCardsHand: result?.defDoubles ? [...(p.fateCardsHand || []), generateFateDeck()[0]] : (p.fateCardsHand || []),
           allianceId: defAllianceId,
           alliedWith: defAlliedWith,
           isStunned: hasSleep ? false : (result.appliesStun ? true : p.isStunned),
@@ -1161,6 +1265,7 @@ export default function BattleArena({
       setGameState({
         ...gameState,
         players: finalPlayers,
+        pendingCombat: null,
         phase: 'game_over',
         winner: crystalWinner
       });
@@ -1173,7 +1278,7 @@ export default function BattleArena({
     newLogs.push({
       turn: turnNum,
       actor: attacker.name,
-      action: isZombieAttacker ? `Used Zombie Venom Strike on ${defender.name}` : `Used ${characterMove?.name || 'Attack'} on ${defender.name}`,
+      action: isZombieAttacker ? `Used Zombie Venom Strike on ${defender.name}` : `Used ${characterMove?.name || actionCard?.name || 'Attack'} on ${defender.name}`,
       type: 'attack',
       amount: `-${damage} HP`
     });
@@ -1321,6 +1426,7 @@ export default function BattleArena({
     setGameState(prev => ({
       ...prev,
       players: finalPlayers,
+      pendingCombat: null,
       history: [...newLogs, ...(prev?.history || gameState.history || [])],
       lastActionLog: newLogs[0]
     }));
@@ -1377,7 +1483,10 @@ export default function BattleArena({
         } else if (type === 'shield') {
           const upperCardName = (cardName || '').toUpperCase();
           const lowerCardId = (actionCardId || '').toLowerCase();
-          updated.shield = (updated.shield || 0) + (amount || 25);
+          const prevShield = updated.shield || 0;
+          const addedShield = amount || 25;
+          updated.shield = prevShield + addedShield;
+          updated.maxShield = prevShield <= 0 ? updated.shield : Math.max(updated.maxShield || 0, updated.shield);
           if (upperCardName.includes('SACRED') || lowerCardId.includes('sacred')) {
             updated.sacredProtection = true;
             updated.poisonCards = 0;
@@ -1491,10 +1600,11 @@ export default function BattleArena({
           else if (nextHP >= l2Threshold) newLvl = 2;
 
           const lvlData = getCharacterLevelData(charKey, newLvl);
+          const resolvedMaxHp = Math.max(updated.maxHp || 0, lvlData.hp, nextHP);
           updated.level = newLvl;
-          updated.maxHP = lvlData.hp;
-          updated.maxHp = lvlData.hp;
-          updated.hp = Math.min(updated.maxHp, nextHP);
+          updated.maxHP = resolvedMaxHp;
+          updated.maxHp = resolvedMaxHp;
+          updated.hp = nextHP;
 
           if (newLvl !== oldLvl) {
             updated.maxReserveHp = lvlData.reserveHp;
@@ -1739,6 +1849,7 @@ export default function BattleArena({
   // Complete Retreat Action
   const handleCompleteRetreat = ({ playerId, success }) => {
     const playedInstanceId = activeRetreatData?.playedInstanceId;
+    const pendingCombatData = activeRetreatData?.pendingCombatData;
     setActiveRetreatData(null);
     pushStateSnapshot();
 
@@ -1769,7 +1880,7 @@ export default function BattleArena({
 
     const newLog = {
       turn: turnNum,
-      actor: player.name,
+      actor: player?.name || 'Player',
       action: success ? `Successfully retreated from battle! Any Attack X2 is forfeited and turn ended.` : `Retreat attempt failed! Must stay and fight.`,
       type: 'retreat',
       amount: success ? 'ESCAPED' : 'FAILED'
@@ -1778,6 +1889,7 @@ export default function BattleArena({
     const intermediateState = {
       ...gameState,
       players: updatedPlayers,
+      ...(success ? { pendingCombat: null } : {}),
       history: [newLog, ...(gameState.history || [])]
     };
 
@@ -1794,16 +1906,68 @@ export default function BattleArena({
       setTimeout(() => setTurnAnnouncement(null), 2500);
     } else {
       setGameState(intermediateState);
+      if (pendingCombatData) {
+        const freshAtk = updatedPlayers.find(p => p.id === pendingCombatData.attacker?.id) || pendingCombatData.attacker;
+        const freshDef = updatedPlayers.find(p => p.id === pendingCombatData.defender?.id) || pendingCombatData.defender;
+        setActiveDiceCombatData({ ...pendingCombatData, attacker: freshAtk, defender: freshDef });
+      }
     }
   };
 
-  // Disengage from combat directly inside DiceRollerModal
+  // Disengage from combat inside DiceRollerModal -> requires 1-die Retreat Roll
   const handleExecuteRetreatFromCombat = (role = 'attacker') => {
     if (!activeDiceCombatData) return;
     const { attacker, defender } = activeDiceCombatData;
     const retreatingPlayer = role === 'attacker' ? attacker : defender;
+    const combatSnapshot = activeDiceCombatData;
     setActiveDiceCombatData(null);
-    handleCompleteRetreat({ playerId: retreatingPlayer.id, success: true });
+    setActiveRetreatData({
+      attacker: retreatingPlayer,
+      pendingCombatData: combatSnapshot
+    });
+  };
+
+  const handleDrawFateCard = (playerId = activePlayer.id) => {
+    pushStateSnapshot();
+    const drawn = generateFateDeck()[0];
+    if (!drawn) return;
+    const updatedPlayers = players.map(p => (
+      p.id === playerId ? { ...p, fateCardsHand: [...(p.fateCardsHand || []), drawn] } : p
+    ));
+    const targetP = players.find(p => p.id === playerId);
+    const newLog = {
+      turn: turnNum,
+      actor: targetP?.name || activePlayer.name,
+      action: `Drew Fate Card #${drawn.cardNumber} (${drawn.title})`,
+      type: 'fate',
+      amount: '+1 Fate'
+    };
+    soundFX.playCard();
+    setGameState(prev => ({
+      ...prev,
+      players: updatedPlayers,
+      history: [newLog, ...(prev?.history || gameState.history || [])]
+    }));
+  };
+
+  const handlePlayFateCard = ({ card, targetId, rollData }) => {
+    pushStateSnapshot();
+    const { players: nextPlayers, effectLog } = resolveFateCardEffect(players, activePlayer.id, { card, targetId, rollData });
+    const newLog = {
+      turn: turnNum,
+      actor: activePlayer.name,
+      action: effectLog,
+      type: 'fate',
+      amount: `#${card.cardNumber}`
+    };
+    soundFX.playEnergy();
+    setIsFateCardModalOpen(false);
+    setGameState(prev => ({
+      ...prev,
+      players: nextPlayers,
+      history: [newLog, ...(prev?.history || gameState.history || [])],
+      lastActionLog: newLog
+    }));
   };
 
   // Recover chosen amount from Reserve Energy pool (costs 2 ET)
@@ -2211,7 +2375,10 @@ export default function BattleArena({
     setIsExtinguishRolling(false);
 
     const nextState = advanceTurn(gameState);
-    setGameState(nextState);
+    setGameState({
+      ...nextState,
+      turnStartedAt: Date.now()
+    });
 
     const nextActivePlayer = nextState.players[nextState.activePlayerIndex];
     const isExtraTurn = Boolean(nextState.turnLogs?.[0]?.includes('Extra turn') || nextActivePlayer.extraTurns > 0);
@@ -2364,9 +2531,71 @@ export default function BattleArena({
           </div>
         )}
 
+        {/* Large 10..1 Turn Countdown Number (non-blocking) */}
+        {turnSecondsLeft >= 1 && turnSecondsLeft <= 10 && !gameState?.winner && !hasPausedTurnModal && (
+          <div style={{
+            position: 'fixed',
+            top: '18%',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            pointerEvents: 'none',
+            zIndex: 99995,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '4px'
+          }}>
+            <div style={{
+              fontSize: '7rem',
+              lineHeight: 1,
+              fontWeight: '900',
+              fontFamily: 'Bebas Neue, Orbitron, sans-serif',
+              color: turnSecondsLeft <= 5 ? '#ff3b5c' : '#FBC80D',
+              textShadow: turnSecondsLeft <= 5
+                ? '0 0 35px rgba(255, 59, 92, 0.9), 0 6px 20px rgba(0,0,0,0.95)'
+                : '0 0 35px rgba(251, 200, 13, 0.85), 0 6px 20px rgba(0,0,0,0.95)',
+              animation: 'pulse 0.8s ease-in-out infinite'
+            }}>
+              {turnSecondsLeft}
+            </div>
+            <div style={{
+              fontSize: '0.78rem',
+              fontWeight: '900',
+              letterSpacing: '2px',
+              color: '#fff',
+              background: 'rgba(0,0,0,0.65)',
+              padding: '3px 10px',
+              borderRadius: '999px',
+              border: '1px solid rgba(255,255,255,0.25)'
+            }}>
+              TURN TIMER
+            </div>
+          </div>
+        )}
+
         {/* Top HUD Bar */}
         <header className="arena-top-hud">
           <div className="hud-title-group">
+            {(onGoToMainHub || onGoToMenu) && (
+              <button
+                className="btn-hud-undo"
+                onClick={() => {
+                  soundFX.playMenuSelect();
+                  if (onGoToMainHub) onGoToMainHub();
+                  else if (onGoToMenu) onGoToMenu();
+                }}
+                style={{
+                  borderColor: 'rgba(251, 200, 13, 0.6)',
+                  color: '#FBC80D',
+                  background: 'rgba(251, 200, 13, 0.1)',
+                  marginRight: '8px'
+                }}
+                title="Return to Main Hub"
+              >
+                <ArrowLeft size={15} />
+                <span>MAIN HUB</span>
+              </button>
+            )}
             <span className="hud-sparkle">✦</span>
             <div className="hud-brand-title">
               <strong>ATTENTION TCG</strong>
@@ -2380,28 +2609,22 @@ export default function BattleArena({
               <span className="hud-turn-text">TURN {turnNum} · ROUND {roundNum}</span>
             </div>
 
-            {/* ET Claim reminder button */}
-            {!activePlayer.claimedTurnET && !isCautionPlayersTurn && (
-              <button
-                onClick={handleClaimTurnET}
-                style={{
-                  background: 'linear-gradient(90deg, #FBC80D, #ff9900)',
-                  border: 'none',
-                  borderRadius: '6px',
-                  padding: '4px 10px',
-                  color: '#000',
-                  fontWeight: 'bold',
-                  fontSize: '0.78rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  boxShadow: '0 0 10px rgba(251, 200, 13, 0.4)'
-                }}
-              >
-                <Zap size={13} fill="#000" /> CLAIM +1 ET
-              </button>
-            )}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '3px 10px',
+              borderRadius: '999px',
+              background: turnSecondsLeft <= 10 ? 'rgba(237, 30, 36, 0.22)' : 'rgba(0, 240, 255, 0.12)',
+              border: `1.5px solid ${turnSecondsLeft <= 5 ? '#ff3b5c' : turnSecondsLeft <= 10 ? '#FBC80D' : '#00f0ff'}`,
+              color: turnSecondsLeft <= 5 ? '#ff6b81' : turnSecondsLeft <= 10 ? '#FBC80D' : '#00f0ff',
+              fontWeight: '900',
+              fontSize: turnSecondsLeft <= 10 ? '1rem' : '0.84rem',
+              transition: 'all 0.2s ease'
+            }}>
+              <span>⏱️ {turnSecondsLeft}s</span>
+            </div>
+
           </div>
 
           <div className="hud-actions-group">
@@ -2476,6 +2699,17 @@ export default function BattleArena({
             >
               <Undo2 size={16} />
               <span>UNDO</span>
+            </button>
+
+            <button
+              className="btn-hud-undo"
+              onClick={() => setIsFateCardModalOpen(true)}
+              disabled={isCautionPlayersTurn}
+              style={{ borderColor: '#a855f7', color: '#d8b4fe', opacity: isCautionPlayersTurn ? 0.45 : 1 }}
+              title="Open Chance / Fate Cards"
+            >
+              <Sparkles size={15} />
+              <span>FATE ({activePlayer?.fateCardsHand?.length || 0})</span>
             </button>
 
             <button
@@ -2578,8 +2812,11 @@ export default function BattleArena({
                             </span>
                           )}
                         </div>
-                        <div style={{ display: 'flex', gap: '6px', fontSize: '0.7rem', color: 'rgba(255,255,255,0.7)' }}>
+                        <div style={{ display: 'flex', gap: '6px', fontSize: '0.7rem', color: 'rgba(255,255,255,0.7)', flexWrap: 'wrap' }}>
                           <span>⚡ {p.energyTokens} ET</span>
+                          <span style={{ color: (p.shield || 0) > 0 ? '#00f0ff' : 'rgba(255,255,255,0.6)', fontWeight: (p.shield || 0) > 0 ? 'bold' : 'normal' }} title="Active Shield Barrier">
+                            🛡️ {(p.shield || 0) > 0 ? `${p.shield}/${p.maxShield || p.shield}` : '0'}
+                          </span>
                           <span>💎 {p.crystals}/3</span>
                           {p.reserveUnlocked && (
                             <span style={{ color: '#10b981' }} title={`Reserve Energy: ${p.reserveHp || 0}/${p.maxReserveHp || 0} HP`}>
@@ -2678,7 +2915,7 @@ export default function BattleArena({
                 >
                   <Shield size={15} color="#FBC80D" />
                   <span className="effect-name">Shield</span>
-                  <span className="effect-count">+{activePlayer.shield || 0}</span>
+                  <span className="effect-count">{(activePlayer.shield || 0) > 0 ? `${activePlayer.shield}/${activePlayer.maxShield || activePlayer.shield}` : '0'}</span>
                 </button>
 
                 <button
@@ -3127,21 +3364,6 @@ export default function BattleArena({
                 <button
                   className="btn-play-card-cta"
                   disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
-                  onClick={() => handleInitiateCombat({
-                    attacker: activePlayer,
-                    defender: defaultTarget,
-                    actionCard: { id: 'atk_basic', name: 'Attack', costET: 0 },
-                    characterMove: activeChar.moves?.[0] || { name: 'Basic Attack', baseAP: 25, type: 'flat' }
-                  })}
-                  style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #ff0055, #ff5500)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
-                >
-                  <Dices size={16} />
-                  <span>ROLL COMBAT DICE</span>
-                </button>
-
-                <button
-                  className="btn-play-card-cta"
-                  disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
                   onClick={() => setShowDiscardModal(true)}
                   style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #999999, #666666)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
                 >
@@ -3152,21 +3374,11 @@ export default function BattleArena({
                 {!activePlayer.claimedTurnET && !isCautionPlayersTurn && (
                   <button
                     className="btn-play-card-cta"
-                    onClick={() => {
-                      pushStateSnapshot();
-                      const updated = players.map(p => {
-                        if (p.id === activePlayer.id) {
-                          return { ...p, energyTokens: Math.min(10, p.energyTokens + 1), claimedTurnET: true };
-                        }
-                        return p;
-                      });
-                      setGameState({ ...gameState, players: updated });
-                      soundFX.playEnergy();
-                    }}
+                    onClick={handleClaimTurnET}
                     style={{ padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #FBC80D, #ffaa00)', color: '#000', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
                   >
                     <Zap size={16} />
-                    <span>CLAIM 1 ET</span>
+                    <span>CLAIM +1 ET</span>
                   </button>
                 )}
 
@@ -3370,10 +3582,22 @@ export default function BattleArena({
             onApplyInstantEffect={handleApplyInstantEffect}
             onOpenKontrol={(atk, targetId, playedInstanceId) => setActiveKontrolData({ attacker: atk, initialTargetId: targetId, playedInstanceId })}
             onOpenBlitz={(atk, playedInstanceId) => setActiveBlitzData({ attacker: atk, playedInstanceId })}
-            onOpenRetreat={(atk) => setActiveRetreatData({ attacker: atk })}
+            onOpenRetreat={(atk, playedInstanceId) => setActiveRetreatData({ attacker: atk, playedInstanceId })}
             onShowLevelRequirement={showLevelRequirementError}
             onDiscardCard={(card) => { handleDiscardActionCard(card); setShowCardActionModal(false); }}
             onOpenSecretAllianceInvite={handleOpenSecretAllianceInvite}
+            onOpenXChange={(initiator, target, actionCard) => {
+              setXChangeModalData({
+                xChangeType: (actionCard?.name || '').toUpperCase().includes('FULL') ? 'FULL' : 'X1',
+                initiatorId: initiator.id,
+                defenderId: target.id,
+                attackerHand: (initiator.actionCardsHand || []).filter(c => c.instanceId !== actionCard?.instanceId),
+                defenderHand: target.actionCardsHand || [],
+                defenderName: target.name,
+                playedInstanceId: actionCard?.instanceId
+              });
+              setShowXChangeModal(true);
+            }}
             onRequestScanQR={() => setIsCharCardsQRScannerOpen(true)}
             onRequestOpenStore={() => setIsStoreOpen(true)}
           />
@@ -3428,14 +3652,39 @@ export default function BattleArena({
         )}
 
         {/* Interactive Dice Roller Modal */}
-        {activeDiceCombatData && (
-          <DiceRollerModal
-            combatData={activeDiceCombatData}
-            onCombatComplete={handleCompleteCombatResolution}
-            onClose={() => setActiveDiceCombatData(null)}
-            onExecuteRetreat={handleExecuteRetreatFromCombat}
-          />
-        )}
+        {(() => {
+          const synced = gameState?.pendingCombat || null;
+          const isCautionAttackOnLocal = Boolean(
+            synced && !activeDiceCombatData && synced.defender && !synced.defender.isCautionMode && !synced.defender.isRemote &&
+            !(gameState?.cautionPlayerIds || []).includes(String(synced.defender.id))
+          );
+          const combatToRender = activeDiceCombatData || (isCautionAttackOnLocal ? synced : null);
+          if (!combatToRender) return null;
+          const def = combatToRender.defender;
+          const isRemoteDef = Boolean(
+            roomCode && def && (def.isCautionMode || def.isRemote || (gameState?.cautionPlayerIds || []).includes(String(def.id)))
+          );
+          const role = isCautionAttackOnLocal ? 'defender' : (isRemoteDef ? 'attacker' : 'both');
+          return (
+            <DiceRollerModal
+              combatData={combatToRender}
+              localRole={role}
+              syncedCombat={synced && (!combatToRender.combatId || synced.combatId === combatToRender.combatId) ? synced : null}
+              onSyncCombatState={(patch) => {
+                setGameState(prev => (prev ? {
+                  ...prev,
+                  pendingCombat: prev.pendingCombat ? { ...prev.pendingCombat, ...patch } : null
+                } : prev));
+              }}
+              onCombatComplete={handleCompleteCombatResolution}
+              onClose={() => {
+                setActiveDiceCombatData(null);
+                setGameState(prev => (prev?.pendingCombat ? { ...prev, pendingCombat: null } : prev));
+              }}
+              onExecuteRetreat={handleExecuteRetreatFromCombat}
+            />
+          );
+        })()}
 
         {/* Kontrol Modal */}
         {activeKontrolData && (
@@ -3462,7 +3711,11 @@ export default function BattleArena({
         {activeRetreatData && (
           <RetreatModal
             player={activeRetreatData.attacker}
-            onClose={() => setActiveRetreatData(null)}
+            onClose={() => {
+              const pending = activeRetreatData?.pendingCombatData;
+              setActiveRetreatData(null);
+              if (pending) setActiveDiceCombatData(pending);
+            }}
             onCompleteRetreat={handleCompleteRetreat}
           />
         )}
@@ -3493,6 +3746,18 @@ export default function BattleArena({
             setIsReserveModalOpen(false);
             setIsReserveQRScannerOpen(true);
           }}
+        />
+
+        {/* Fate / Chance Card Modal */}
+        <FateCardModal
+          isOpen={isFateCardModalOpen}
+          onClose={() => setIsFateCardModalOpen(false)}
+          fateCards={activePlayer?.fateCardsHand || []}
+          allPlayers={players}
+          currentPlayerId={activePlayer?.id}
+          isMyTurn={!isCautionPlayersTurn}
+          onPlayFateCard={handlePlayFateCard}
+          onDrawFateCard={() => handleDrawFateCard(activePlayer?.id)}
         />
 
         {/* Reserve Energy Release QR Code Scanner */}

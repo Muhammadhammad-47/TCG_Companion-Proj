@@ -346,6 +346,7 @@ export default function AdminPage() {
       matchesList.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
       setMatchHistory(matchesList.slice(0, 25));
       matchConsoleLogService.pruneOldMatches(25);
+      authService.pruneOldMatchRecords(25);
     } catch (e) {
       console.warn('Failed loading matches:', e);
     } finally {
@@ -390,24 +391,37 @@ export default function AdminPage() {
     }
   };
 
-  const handleDeleteMatchLogs = async (roomCode) => {
-    if (!roomCode || isDeletingMatchLog) return;
-    const confirmed = window.confirm(`Permanently delete all console logs for room "${roomCode}"? This cannot be undone.`);
+  const handleDeleteMatchLogs = async (matchOrRoomCode) => {
+    const isObj = matchOrRoomCode && typeof matchOrRoomCode === 'object';
+    const roomCode = isObj ? matchOrRoomCode.room_code : matchOrRoomCode;
+    const matchId = isObj ? matchOrRoomCode.id : null;
+    if ((!roomCode && !matchId) || isDeletingMatchLog) return;
+
+    const label = roomCode || matchId;
+    const confirmed = window.confirm(`Permanently delete match history and console logs for "${label}"? This cannot be undone.`);
     if (!confirmed) return;
 
     setIsDeletingMatchLog(true);
     try {
-      const res = await matchConsoleLogService.deleteMatchLogsByRoom(roomCode);
-      if (!res?.ok) {
-        alert(`Failed to delete logs for ${roomCode}: ${res?.error || 'Unknown error'}`);
+      const [logRes, matchRes] = await Promise.all([
+        roomCode ? matchConsoleLogService.deleteMatchLogsByRoom(roomCode) : Promise.resolve({ ok: true }),
+        authService.deleteMatchRecord(matchId, roomCode)
+      ]);
+      if (!logRes?.ok && !matchRes?.ok) {
+        alert(`Failed to delete ${label}: ${logRes?.error || matchRes?.error || 'Unknown error'}`);
         return;
       }
-      setMatchLogsByRoom((prev) => {
-        const next = { ...prev };
-        delete next[roomCode];
-        return next;
-      });
-      setMatchHistory((prev) => prev.filter((m) => !(m.isLogOnly && m.room_code === roomCode)));
+      if (roomCode) {
+        setMatchLogsByRoom((prev) => {
+          const next = { ...prev };
+          delete next[roomCode];
+          return next;
+        });
+      }
+      setMatchHistory((prev) => prev.filter((m) => (
+        (matchId ? m.id !== matchId : true) &&
+        (roomCode ? m.room_code !== roomCode : true)
+      )));
       if (selectedMatchLogRoom === roomCode) {
         setSelectedMatchLogRoom(null);
         setSelectedMatchLogRows([]);
@@ -1991,7 +2005,7 @@ export default function AdminPage() {
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleDeleteMatchLogs(m.room_code);
+                                    handleDeleteMatchLogs(m);
                                   }}
                                   disabled={isDeletingMatchLog}
                                   title={`Permanently delete logs for ${m.room_code}`}

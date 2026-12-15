@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Swords, Plus, Minus, ArrowLeft, RotateCw, RotateCcw,
   Crown, X, ChevronDown, ChevronUp, Users, Info, GripVertical, Edit2,
@@ -110,8 +110,22 @@ export default function GameSetup({ onStartGame, onBack }) {
         let changed = false;
         const next = [...prev];
         remoteCaution.forEach(rc => {
-          if (!next.some(p => String(p.id) === String(rc.id))) {
+          const existingIdx = next.findIndex(p => String(p.id) === String(rc.id));
+          if (existingIdx === -1) {
             next.push(rc);
+            changed = true;
+          } else if (
+            next[existingIdx].characterId !== rc.characterId ||
+            next[existingIdx].hp !== rc.hp ||
+            next[existingIdx].startingHP !== rc.startingHP
+          ) {
+            next[existingIdx] = {
+              ...next[existingIdx],
+              characterId: rc.characterId,
+              startingHP: rc.startingHP ?? next[existingIdx].startingHP,
+              hp: rc.hp ?? next[existingIdx].hp,
+              maxHP: rc.maxHP ?? next[existingIdx].maxHP
+            };
             changed = true;
           }
         });
@@ -244,24 +258,114 @@ export default function GameSetup({ onStartGame, onBack }) {
 
   const [showConfig, setShowConfig] = useState(true);
   const [draggedIdx, setDraggedIdx] = useState(null);
+  const pointerDragIdxRef = useRef(null);
+  const dragCleanupRef = useRef(null);
 
-  const handleDragStart = (e, idx) => {
-    setDraggedIdx(idx);
-    e.dataTransfer.effectAllowed = 'move';
-  };
-  const handleDragOver = (e) => {
-    e.preventDefault();
-  };
-  const handleDrop = (e, targetIdx) => {
-    e.preventDefault();
-    if (draggedIdx === null || draggedIdx === targetIdx) return;
-    
-    const newPlayers = [...players];
-    const item = newPlayers.splice(draggedIdx, 1)[0];
-    newPlayers.splice(targetIdx, 0, item);
-    
-    setPlayers(newPlayers);
-    setDraggedIdx(null);
+  useEffect(() => {
+    return () => {
+      if (dragCleanupRef.current) dragCleanupRef.current();
+    };
+  }, []);
+
+  const startPointerDrag = (e, idx, immediate = false) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target?.closest?.('input, select, button, label, a')) return;
+    e.stopPropagation();
+
+    if (dragCleanupRef.current) {
+      dragCleanupRef.current();
+      dragCleanupRef.current = null;
+    }
+
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    const rowEl = e.currentTarget?.closest?.('[data-player-idx]') || e.currentTarget;
+    const startX = e.clientX ?? 0;
+    const startY = e.clientY ?? 0;
+    let holdTimer = null;
+    let dragActive = !isTouch || immediate;
+
+    if (dragActive) {
+      if (!isTouch) e.preventDefault();
+      if (rowEl?.style) rowEl.style.touchAction = 'none';
+      pointerDragIdxRef.current = idx;
+      setDraggedIdx(idx);
+    } else {
+      // Touch-and-hold (220ms) activates drag without blocking normal scroll
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        dragActive = true;
+        if (rowEl?.style) rowEl.style.touchAction = 'none';
+        pointerDragIdxRef.current = idx;
+        setDraggedIdx(idx);
+        try { navigator.vibrate?.(18); } catch {}
+        soundFX.playMenuHover();
+      }, 220);
+    }
+
+    const moveToPoint = (clientX, clientY) => {
+      if (pointerDragIdxRef.current === null) return;
+      const el = document.elementFromPoint(clientX, clientY);
+      const row = el?.closest?.('[data-player-idx]');
+      if (!row) return;
+      const targetIdx = Number(row.getAttribute('data-player-idx'));
+      const fromIdx = pointerDragIdxRef.current;
+      if (!Number.isNaN(targetIdx) && targetIdx !== fromIdx) {
+        pointerDragIdxRef.current = targetIdx;
+        setDraggedIdx(targetIdx);
+        setPlayers(prev => {
+          const next = [...prev];
+          if (fromIdx < 0 || fromIdx >= next.length || targetIdx < 0 || targetIdx >= next.length) return prev;
+          const [moved] = next.splice(fromIdx, 1);
+          next.splice(targetIdx, 0, moved);
+          return next;
+        });
+        soundFX.playMenuHover();
+      }
+    };
+
+    const onPointerMove = (ev) => {
+      if (!dragActive) {
+        const dx = Math.abs((ev.clientX ?? startX) - startX);
+        const dy = Math.abs((ev.clientY ?? startY) - startY);
+        if (dx > 8 || dy > 8) {
+          cleanup();
+        }
+        return;
+      }
+      moveToPoint(ev.clientX, ev.clientY);
+    };
+
+    const onTouchMove = (ev) => {
+      if (!dragActive) return;
+      if (ev.cancelable) ev.preventDefault();
+      const touch = ev.touches?.[0];
+      if (touch) moveToPoint(touch.clientX, touch.clientY);
+    };
+
+    const cleanup = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (rowEl?.style) rowEl.style.touchAction = 'pan-y';
+      pointerDragIdxRef.current = null;
+      setDraggedIdx(null);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      window.removeEventListener('touchend', cleanup);
+      window.removeEventListener('touchcancel', cleanup);
+      if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null;
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
+    window.addEventListener('touchend', cleanup);
+    window.addEventListener('touchcancel', cleanup);
   };
   // Turn order state declared at top of component
   const [firstPlayerRolls, setFirstPlayerRolls] = useState(null);
@@ -329,7 +433,8 @@ export default function GameSetup({ onStartGame, onBack }) {
     if (players.length >= 6) return;
     soundFX.playMenuHover();
     const usedCharIds = players.map(p => p.characterId);
-    const availableChar = availableChars.find(c => !usedCharIds.includes(c.id)) || availableChars[0];
+    const availableChar = availableChars.find(c => !usedCharIds.includes(c.id));
+    if (!availableChar) return;
 
     setPlayers([
       ...players,
@@ -585,13 +690,21 @@ export default function GameSetup({ onStartGame, onBack }) {
                 <div className="profile-dropdown-menu">
                   {availableChars.map(c => {
                     const lic = licenses[c.id] || characterLicenseService.getLicenseSync(currentUser?.id, c.id);
+                    const takenByOther = players.some((other, otherIdx) => otherIdx !== 0 && other.characterId === c.id);
 
                     return (
                       <div
                         key={c.id}
                         className="profile-option-row"
-                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          opacity: takenByOther ? 0.45 : 1,
+                          cursor: takenByOther ? 'not-allowed' : 'pointer'
+                        }}
                         onClick={() => {
+                          if (takenByOther) return;
                           const next = [...players];
                           if (next[0]) next[0].characterId = c.id;
                           setPlayers(next);
@@ -602,7 +715,11 @@ export default function GameSetup({ onStartGame, onBack }) {
                           <span className="opt-emoji">{c.avatar}</span>
                           <span className="opt-name">{c.name}'s Deck</span>
                         </div>
-                        {lic.isUnlocked ? (
+                        {takenByOther ? (
+                          <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(237, 30, 36, 0.2)', color: '#ff6b81', border: '1px solid rgba(237, 30, 36, 0.4)', fontWeight: 'bold' }}>
+                            🔒 TAKEN
+                          </span>
+                        ) : lic.isUnlocked ? (
                           <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.2)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.4)', fontWeight: 'bold' }}>
                             👑 FULL DECK
                           </span>
@@ -637,16 +754,29 @@ export default function GameSetup({ onStartGame, onBack }) {
                   const c = CHARACTERS[p.characterId] || CHARACTERS.chynaman;
                   const isFirst = idx === 0;
                   return (
-                    <div 
-                      key={p.id} 
+                    <div
+                      key={p.id}
+                      data-player-idx={idx}
+                      onPointerDown={(e) => startPointerDrag(e, idx)}
                       className={`setup-player-row ${isFirst ? 'first-player-row' : ''}`}
-                      draggable
-                      onDragStart={(e) => handleDragStart(e, idx)}
-                      onDragOver={handleDragOver}
-                      onDrop={(e) => handleDrop(e, idx)}
-                      style={{ cursor: 'grab', opacity: draggedIdx === idx ? 0.5 : 1 }}
+                      style={{
+                        opacity: draggedIdx === idx ? 0.85 : 1,
+                        borderColor: draggedIdx === idx ? '#00f0ff' : undefined,
+                        boxShadow: draggedIdx === idx ? '0 0 18px rgba(0, 240, 255, 0.35)' : undefined,
+                        transform: draggedIdx === idx ? 'scale(1.015)' : undefined,
+                        cursor: draggedIdx === idx ? 'grabbing' : 'grab',
+                        touchAction: draggedIdx === idx ? 'none' : 'pan-y',
+                        userSelect: 'none',
+                        WebkitUserSelect: 'none',
+                        transition: 'transform 0.12s ease, box-shadow 0.12s ease'
+                      }}
                     >
-                      <div className={`player-num-pill pill-${idx + 1}`}>
+                      <div
+                        className={`player-num-pill pill-${idx + 1}`}
+                        onPointerDown={(e) => startPointerDrag(e, idx, true)}
+                        style={{ touchAction: 'none', cursor: draggedIdx === idx ? 'grabbing' : 'grab' }}
+                        title="Touch & hold or drag to reorder"
+                      >
                         {idx + 1}
                       </div>
 
@@ -719,6 +849,56 @@ export default function GameSetup({ onStartGame, onBack }) {
                           }}
                           title="Click to edit name (in-game only)"
                         />
+                        <select
+                          value={p.characterId || 'chynaman'}
+                          onChange={(e) => {
+                            const newCharId = e.target.value;
+                            if (players.some((other, otherIdx) => otherIdx !== idx && other.characterId === newCharId)) {
+                              return;
+                            }
+                            const newCharObj = CHARACTERS[newCharId] || CHARACTERS.chynaman;
+                            const next = [...players];
+                            const oldCharObj = CHARACTERS[next[idx]?.characterId];
+                            const isDefaultName = !next[idx].name || (oldCharObj && next[idx].name === oldCharObj.name) || Object.values(CHARACTERS).some(ch => ch.name === next[idx].name);
+                            next[idx] = {
+                              ...next[idx],
+                              characterId: newCharId,
+                              name: isDefaultName ? newCharObj.name : next[idx].name,
+                              startingHP: newCharObj.baseHP || 100,
+                              hp: newCharObj.baseHP || 100,
+                              maxHP: newCharObj.maxHP || 200
+                            };
+                            setPlayers(next);
+                            soundFX.playMenuHover();
+                          }}
+                          title="Select character (scroll through all available characters)"
+                          style={{
+                            background: 'rgba(10, 18, 38, 0.9)',
+                            border: `1px solid ${c.themeColor || 'rgba(0, 240, 255, 0.45)'}`,
+                            color: '#fff',
+                            borderRadius: '6px',
+                            padding: '3px 8px',
+                            fontSize: '0.76rem',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                            outline: 'none',
+                            flexShrink: 0
+                          }}
+                        >
+                          {availableChars.map(charOpt => {
+                            const takenByOther = players.some((other, otherIdx) => otherIdx !== idx && other.characterId === charOpt.id);
+                            return (
+                              <option
+                                key={charOpt.id}
+                                value={charOpt.id}
+                                disabled={takenByOther}
+                                style={{ background: '#0b132b', color: takenByOther ? '#64748b' : '#fff' }}
+                              >
+                                {charOpt.avatar} {charOpt.name} ({charOpt.baseHP} HP){takenByOther ? ' — TAKEN' : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
                         {(p.isCautionMode || p.isRemote) && (
                           <span style={{
                             display: 'inline-flex',
@@ -739,9 +919,13 @@ export default function GameSetup({ onStartGame, onBack }) {
                         )}
                       </div>
 
-                      {/* Drag Handle Icon */}
-                      <div style={{ padding: '0 8px', color: 'rgba(255,255,255,0.3)', cursor: 'grab' }} title="Drag to reorder">
-                        <GripVertical size={16} />
+                      {/* Drag Handle Icon (Mouse & Touch) */}
+                      <div
+                        onPointerDown={(e) => startPointerDrag(e, idx, true)}
+                        style={{ padding: '6px 10px', color: draggedIdx === idx ? '#00f0ff' : 'rgba(255,255,255,0.45)', cursor: draggedIdx === idx ? 'grabbing' : 'grab', touchAction: 'none', display: 'flex', alignItems: 'center' }}
+                        title="Touch & hold or drag to reorder"
+                      >
+                        <GripVertical size={18} />
                       </div>
 
                       {/* Reorder Buttons */}

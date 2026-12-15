@@ -217,35 +217,36 @@ export default function ThreeDiceArena({
 
     const diceData = [];
 
-    // Red Die 1 (Attacker Left)
+    // Red Die 1 (Attacker Left, or centered single die for multiplier)
     const redDie1 = new THREE.Mesh(diceGeo, redMaterials);
     redDie1.castShadow = true;
-    redDie1.position.set(isMultiplier ? -2.8 : -3.8, -0.4, 0.2);
+    const red1Pos = isMultiplier ? new THREE.Vector3(0, -0.4, 0) : new THREE.Vector3(-3.8, -0.4, 0.2);
+    redDie1.position.copy(red1Pos);
     scene.add(redDie1);
-    diceData.push({ mesh: redDie1, type: 'red', idx: 0, targetVal: attackerValues[0] || 1, restPos: new THREE.Vector3(isMultiplier ? -2.8 : -3.8, -0.4, 0.2) });
+    diceData.push({ mesh: redDie1, type: 'red', idx: 0, targetVal: attackerValues[0] || 1, restPos: red1Pos });
 
-    // Red Die 2 (Attacker Right) - if not multiplier
+    // Red Die 2 & Defender Gold Dice - hidden during single-die multiplier roll
     if (!isMultiplier) {
       const redDie2 = new THREE.Mesh(diceGeo, redMaterials);
       redDie2.castShadow = true;
       redDie2.position.set(-1.6, -0.4, -0.2);
       scene.add(redDie2);
       diceData.push({ mesh: redDie2, type: 'red', idx: 1, targetVal: attackerValues[1] || 1, restPos: new THREE.Vector3(-1.6, -0.4, -0.2) });
+
+      // Gold Die 1 (Defender Left)
+      const goldDie1 = new THREE.Mesh(diceGeo, goldMaterials);
+      goldDie1.castShadow = true;
+      goldDie1.position.set(1.6, -0.4, -0.2);
+      scene.add(goldDie1);
+      diceData.push({ mesh: goldDie1, type: 'gold', idx: 0, targetVal: defenderValues[0] || 1, restPos: new THREE.Vector3(1.6, -0.4, -0.2) });
+
+      // Gold Die 2 (Defender Right)
+      const goldDie2 = new THREE.Mesh(diceGeo, goldMaterials);
+      goldDie2.castShadow = true;
+      goldDie2.position.set(3.8, -0.4, 0.2);
+      scene.add(goldDie2);
+      diceData.push({ mesh: goldDie2, type: 'gold', idx: 1, targetVal: defenderValues[1] || 1, restPos: new THREE.Vector3(3.8, -0.4, 0.2) });
     }
-
-    // Gold Die 1 (Defender Left)
-    const goldDie1 = new THREE.Mesh(diceGeo, goldMaterials);
-    goldDie1.castShadow = true;
-    goldDie1.position.set(1.6, -0.4, -0.2);
-    scene.add(goldDie1);
-    diceData.push({ mesh: goldDie1, type: 'gold', idx: 0, targetVal: defenderValues[0] || 1, restPos: new THREE.Vector3(1.6, -0.4, -0.2) });
-
-    // Gold Die 2 (Defender Right)
-    const goldDie2 = new THREE.Mesh(diceGeo, goldMaterials);
-    goldDie2.castShadow = true;
-    goldDie2.position.set(3.8, -0.4, 0.2);
-    scene.add(goldDie2);
-    diceData.push({ mesh: goldDie2, type: 'gold', idx: 1, targetVal: defenderValues[1] || 1, restPos: new THREE.Vector3(3.8, -0.4, 0.2) });
 
     diceMeshesRef.current = diceData;
 

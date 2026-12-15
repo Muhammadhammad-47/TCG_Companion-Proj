@@ -50,14 +50,15 @@ export default function GamePage() {
     const doLog = async () => {
       try {
         await authService.logMatchResult({
-          roomCode: 'LOCAL_' + Date.now().toString(36).toUpperCase(),
+          roomCode: activeRoomCode || gameState?.roomCode || ('LOCAL_' + Date.now().toString(36).toUpperCase()),
           winnerId: currentUser?.id || null,
           winnerName: winner.name || 'Player',
           playerIds: [],
           playerNames: players.map(p => p.name || 'Player'),
-          gameMode: 'local',
+          gameMode: activeRoomCode ? 'score_calculator' : 'local',
           crystalsAwarded: 1
         });
+        authService.pruneOldMatchRecords(25);
         if (currentUser?.id) {
           const isWinner = players[0]?.id === winner.id || players[0]?.name === winner.name;
           await authService.savePlayerMatchResult(currentUser.id, {
@@ -368,6 +369,7 @@ export default function GamePage() {
             onOpenNewMatch={handleOpenNewMatchDialog}
             onOpenRules={handleOpenRules}
             onGoToMenu={handleGoToMenu}
+            onGoToMainHub={() => { soundFX.stopBGM(); navigate('/'); }}
           />
         )}
 

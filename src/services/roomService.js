@@ -206,6 +206,24 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
       return { error: `Room is full — maximum ${maxPlayers} players reached.` };
     }
 
+    if (lowerChar) {
+      const takenByPlayer = existingPlayers.find(
+        p => p && typeof p === 'object' &&
+          (!matchedExisting || String(p.id) !== String(matchedExisting.id)) &&
+          (p.characterId || '').trim().toLowerCase() === lowerChar
+      );
+      if (takenByPlayer) {
+        return {
+          error: `${(cautionPlayer.characterId || 'Character').toUpperCase()} is already chosen by ${takenByPlayer.name || 'another player'}. Please choose another character.`,
+          takenCharacterId: lowerChar,
+          takenCharacterIds: existingPlayers
+            .filter(p => !matchedExisting || String(p.id) !== String(matchedExisting.id))
+            .map(p => (p?.characterId || '').trim().toLowerCase())
+            .filter(Boolean)
+        };
+      }
+    }
+
     const rawId = cautionPlayer.id || `caution_${Date.now()}`;
     const idCollidesWithNonCaution = existingPlayers.some(
       p => p && typeof p === 'object' && !p.isCautionMode && !p.isRemote && String(p.id) === String(rawId)
@@ -214,13 +232,15 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
       ? matchedExisting.id
       : (idCollidesWithNonCaution ? `caution_${rawId}_${Date.now()}` : rawId);
 
+    const chosenCharId = cautionPlayer.characterId || matchedExisting?.characterId || 'chynaman';
+    const isSetupRoom = gState.status === 'setup';
     const playerEntry = {
       id: safeCautionId,
       name: matchedExisting ? matchedExisting.name : (cautionPlayer.name || 'Remote Player'),
-      characterId: matchedExisting ? matchedExisting.characterId : (cautionPlayer.characterId || 'chynaman'),
-      startingHP: matchedExisting ? (matchedExisting.startingHP || 100) : (cautionPlayer.startingHP || 100),
-      hp: matchedExisting ? (matchedExisting.hp ?? 100) : (cautionPlayer.startingHP || 100),
-      maxHP: matchedExisting ? (matchedExisting.maxHP || 200) : (cautionPlayer.maxHP || 200),
+      characterId: chosenCharId,
+      startingHP: (matchedExisting && !isSetupRoom) ? (matchedExisting.startingHP || 100) : (cautionPlayer.startingHP || 100),
+      hp: (matchedExisting && !isSetupRoom) ? (matchedExisting.hp ?? 100) : (cautionPlayer.startingHP || 100),
+      maxHP: (matchedExisting && !isSetupRoom) ? (matchedExisting.maxHP || 200) : (cautionPlayer.maxHP || 200),
       startingET: matchedExisting ? (matchedExisting.startingET ?? 5) : 5,
       energyTokens: matchedExisting ? (matchedExisting.energyTokens ?? 5) : 5,
       startingCrystals: matchedExisting ? (matchedExisting.startingCrystals ?? 1) : 1,

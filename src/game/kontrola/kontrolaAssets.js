@@ -220,9 +220,17 @@ export const getCardGraphicUrl = (cardName, characterId = null) => {
     return `${getBaseUrl()}Kontrolla_Data/Graphics/${flyerPath}`;
   }
 
-  // Check direct Action Card Map
+  // Check direct Action Card Map (also normalize underscores/extra spaces so IDs like 'lightning_x1' resolve properly)
   if (ACTION_CARD_IMAGE_MAP[cleanName]) {
     return `${getBaseUrl()}Kontrolla_Data/Graphics/${ACTION_CARD_IMAGE_MAP[cleanName]}`;
+  }
+  const normalizedName = cleanName.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  if (ACTION_CARD_IMAGE_MAP[normalizedName]) {
+    return `${getBaseUrl()}Kontrolla_Data/Graphics/${ACTION_CARD_IMAGE_MAP[normalizedName]}`;
+  }
+  if (normalizedName.includes('LIGHTNING') || normalizedName.includes('LIGHTING')) {
+    const lPath = normalizedName.includes('X2') ? ACTION_CARD_IMAGE_MAP['LIGHTNING X2'] : ACTION_CARD_IMAGE_MAP['LIGHTNING X1'];
+    return `${getBaseUrl()}Kontrolla_Data/Graphics/${lPath}`;
   }
 
   // Check if it's a character combat move

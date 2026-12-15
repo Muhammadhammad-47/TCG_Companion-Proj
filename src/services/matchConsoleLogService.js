@@ -121,7 +121,16 @@ export const matchConsoleLogService = {
     }
 
     activeContext = { roomCode, playerId, playerName, role };
+    if (isNewRoom) {
+      activeLogsBuffer.push({
+        ts: new Date().toISOString(),
+        level: 'LOG',
+        message: `[MatchConsole] Joined ${role} logging for room ${roomCode} (${playerName || playerId})`
+      });
+      this.pruneOldMatches(25);
+    }
     saveToLocalFallback(activeContext, activeLogsBuffer);
+    this.flushLogs();
 
     if (!flushTimer) {
       flushTimer = setInterval(() => {

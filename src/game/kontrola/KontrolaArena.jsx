@@ -613,6 +613,7 @@ export default function KontrolaArena() {
               gameMode: 'kontrola',
               crystalsAwarded: 3
             });
+            authService.pruneOldMatchRecords(25);
           }
 
           // Winner gets 3 crystals, loser gets 1 � only for authenticated users

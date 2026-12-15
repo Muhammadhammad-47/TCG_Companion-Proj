@@ -324,15 +324,28 @@ export default function KontrolaDiceRoller({
     || Object.entries(atkChar?.attacks || {}).find(([k]) => k.toUpperCase() === attackNameUpper)?.[1]
     || Object.entries(charTemplate?.attacks || {}).find(([k]) => k.toUpperCase() === attackNameUpper)?.[1]
     || (atkChar?.characterCardMoves || []).find(m => (m.name || '').toUpperCase() === attackNameUpper);
+  const resolvedCardUpper = (resolvedCardName || '').toUpperCase();
+  const isStandaloneActionGraphic =
+    resolvedCardUpper.includes('LIGHTNING') ||
+    resolvedCardUpper.includes('LIGHTING') ||
+    resolvedCardUpper.includes('FIRE FLAME') ||
+    resolvedCardUpper.includes('FIRE INFERNO') ||
+    resolvedCardUpper.includes('POISON') ||
+    resolvedCardUpper.includes('BACK STAB') ||
+    resolvedCardUpper.includes('VAMPIRE') ||
+    resolvedCardUpper.includes('DRAIN');
+
   const hasMultiplierDie = Boolean(
-    (selectedAttackInfo && (
-      selectedAttackInfo.dice > 0 ||
-      selectedAttackInfo.type === 'dice_mult' ||
-      Boolean(selectedAttackInfo.multiplier) ||
-      attackNameUpper.includes(' PER ')
-    )) ||
-    attackNameUpper.includes(' PER ') ||
-    attackNameUpper.includes('POPPERS')
+    !isStandaloneActionGraphic && (
+      (selectedAttackInfo && (
+        selectedAttackInfo.dice > 0 ||
+        selectedAttackInfo.type === 'dice_mult' ||
+        Boolean(selectedAttackInfo.multiplier) ||
+        attackNameUpper.includes(' PER ')
+      )) ||
+      attackNameUpper.includes(' PER ') ||
+      attackNameUpper.includes('POPPERS')
+    )
   );
   const perAp = Number(selectedAttackInfo?.ap || selectedAttackInfo?.multiplier || selectedAttackInfo?.baseAP || 4);
   const rawDefenseCard = combatData?.defenseCard || precalculatedRolls?.defenseCard || null;
@@ -827,7 +840,7 @@ export default function KontrolaDiceRoller({
     }
   }, [hasAttackerRolled, hasDefenderRolled, phase, attackSelectionName, resolvedCardName, activeDefenseCard, defSum, atkSum]);
 
-  const cardImg = attackSelectionName
+  const cardImg = (attackSelectionName && !isStandaloneActionGraphic)
     ? getCharacterAttackGraphicUrl(attackSelectionName)
     : getCardGraphicUrl(resolvedCardName, atkChar?.id);
 

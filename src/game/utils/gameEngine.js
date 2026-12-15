@@ -4,10 +4,14 @@ import { GAME_LIMITS, ACTION_CARDS } from '../data/cards.js';
 import { KONTROLA_CHARACTERS, generateGiftedCharacterMoves, generatePurchasedCharacterMoves } from '../kontrola/KontrolaEngine.js';
 
 export function drawRandomCards(count) {
+  const eligibleCards = ACTION_CARDS.filter(
+    c => c && c.id !== 'kontrol_card' && !(c.name || '').toUpperCase().includes('KONTROL')
+  );
+  const pool = eligibleCards.length > 0 ? eligibleCards : ACTION_CARDS;
   const drawn = [];
   for (let i = 0; i < count; i++) {
     // Generate a unique ID for each card instance so React keys don't clash
-    const baseCard = ACTION_CARDS[Math.floor(Math.random() * ACTION_CARDS.length)];
+    const baseCard = pool[Math.floor(Math.random() * pool.length)];
     drawn.push({ ...baseCard, instanceId: `card_${Date.now()}_${Math.random().toString(36).substr(2, 9)}` });
   }
   return drawn;
@@ -49,6 +53,7 @@ export function createInitialGameState(playerConfigs) {
       isDefeated: false,
       retreatedThisTurn: false,
       shield: 0,
+      maxShield: 0,
       buffAP: 0,
       buffDP: 0,
       isStunned: false,
@@ -373,9 +378,21 @@ export function resolveDiceCombat({
   // 4. BACK STAB bypasses shield and defense; successful attacks deal damage
   let netDamageBeforeShield = totalOffensiveAP - innateDP - defenseCardBonus;
   
+  const isStandaloneElemental = Boolean(
+    !characterMove && actionCard && (
+      (actionCard.name || '').toUpperCase().includes('FIRE FLAME') ||
+      (actionCard.id || '').toLowerCase().includes('fire_flame') ||
+      (actionCard.name || '').toUpperCase().includes('LIGHTNING') ||
+      (actionCard.id || '').toLowerCase().includes('lightning')
+    )
+  );
+
   if (isBackStab) {
     // BACK STAB: Fixed 25 AP, bypasses all defenses
     netDamageBeforeShield = 25;
+  } else if (isStandaloneElemental && clashWon && !defenseCard) {
+    // Standalone Fire Flame X1/X2 (-10/-20 HP) & Lightning X1/X2 (-10/-20 HP) deal their exact card damage (+ weakness/amplify)
+    netDamageBeforeShield = totalOffensiveAP;
   } else if (clashWon && totalOffensiveAP > 0 && !defenseCard) {
     // A successful attack (winning the clash) without a defender defense card must always inflict negative damage:
     // Innate DP cannot reduce a successful clash win to 0 damage
@@ -574,6 +591,7 @@ export function advanceTurn(state) {
       ...state,
       players: updatedPlayers,
       activePlayerIndex: nextIndex,
+      turn: updatedPlayers[nextIndex]?.id || state.turn,
       turnNumber: newTurnNumber,
       turnLogs: [`⚡ Extra turn activated for ${currentActive.name}! (${currentActive.extraTurns - 1} extra turn(s) remaining)`]
     };
@@ -725,10 +743,178 @@ export function advanceTurn(state) {
     ...state,
     players: updatedPlayers,
     activePlayerIndex: nextIndex,
+    turn: updatedPlayers[nextIndex]?.id || state.turn,
     turnNumber: newTurnNumber,
     roundNumber: newRoundNumber,
     winner: winner || state.winner,
     phase: winner ? 'game_over' : state.phase,
     zombieTransformationAlert: transformationAlert
   };
+}
+
+/**
+ * Resolve a played Fate (Chance) Card on the players array (Score Calculator & Caution Mode).
+ */
+export function resolveFateCardEffect(players = [], actorId, { card, targetId = null, rollData = null }) {
+  if (!card || !Array.isArray(players)) return { players, effectLog: '' };
+
+  const nextPlayers = players.map(p => ({
+    ...p,
+    actionCardsHand: Array.isArray(p.actionCardsHand) ? [...p.actionCardsHand] : [],
+    fateCardsHand: Array.isArray(p.fateCardsHand) ? [...p.fateCardsHand] : []
+  }));
+
+  const actorIdx = nextPlayers.findIndex(p => String(p.id) === String(actorId));
+  if (actorIdx === -1) return { players, effectLog: '' };
+  const actor = nextPlayers[actorIdx];
+
+  const cardIdx = actor.fateCardsHand.findIndex(
+    c => (c.instanceId && card.instanceId && c.instanceId === card.instanceId) || c.cardNumber === card.cardNumber
+  );
+  if (cardIdx !== -1) {
+    actor.fateCardsHand.splice(cardIdx, 1);
+  }
+
+  const resolvedTargetId = card.targetRequired ? targetId : null;
+  const targetIdx = resolvedTargetId ? nextPlayers.findIndex(p => String(p.id) === String(resolvedTargetId)) : -1;
+  const target = targetIdx !== -1 ? nextPlayers[targetIdx] : null;
+
+  let effectLog = `✨ [FATE CARD] ${actor.name} played #${card.cardNumber} (${card.title})!`;
+
+  switch (card.cardNumber) {
+    case 1:
+    case 18: {
+      const cap = actor.maxHp || actor.maxHP || 100;
+      actor.hp = Math.min(cap, (actor.hp || 0) + 10);
+      effectLog += ` Restored +10 HP (HP: ${actor.hp})!`;
+      break;
+    }
+    case 2:
+    case 19: {
+      if (target && target.actionCardsHand.length > 0) {
+        const half = Math.ceil(target.actionCardsHand.length / 2);
+        target.actionCardsHand = target.actionCardsHand.slice(half);
+        effectLog += ` ${target.name} discarded half their Action hand!`;
+      }
+      break;
+    }
+    case 3: {
+      const drawn = drawRandomCards(1);
+      actor.actionCardsHand.push(...drawn);
+      effectLog += ` Drew 1 Action Card (${drawn[0]?.name || 'Card'})!`;
+      break;
+    }
+    case 4: {
+      if (target) {
+        target.poisonCards = (target.poisonCards || 0) + 1;
+        target.hp = Math.max(0, (target.hp || 0) - 10);
+        nextPlayers[targetIdx] = checkZombieStatus(target);
+        effectLog += ` ${target.name} took -10 HP & +1 Poison!`;
+      }
+      break;
+    }
+    case 5: {
+      if (target) {
+        target.poisonCards = (target.poisonCards || 0) + 2;
+        target.hp = Math.max(0, (target.hp || 0) - 20);
+        nextPlayers[targetIdx] = checkZombieStatus(target);
+        effectLog += ` ${target.name} took -20 HP & +2 Poison!`;
+      }
+      break;
+    }
+    case 6: {
+      if (target) {
+        const stolen = Math.min(target.energyTokens || 0, 2);
+        target.energyTokens = Math.max(0, (target.energyTokens || 0) - stolen);
+        actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + stolen);
+        effectLog += ` Stole ${stolen} ET from ${target.name}!`;
+      }
+      break;
+    }
+    case 7: {
+      if (target) {
+        const stolen = Math.min(target.energyTokens || 0, 3);
+        target.energyTokens = Math.max(0, (target.energyTokens || 0) - stolen);
+        actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + stolen);
+        effectLog += ` Stole ${stolen} ET from ${target.name}!`;
+      }
+      break;
+    }
+    case 8: {
+      actor.flyerNoWeakness = true;
+      effectLog += ` ${actor.name} gained Elemental Weakness Immunity!`;
+      break;
+    }
+    case 9: {
+      actor.retreatSpeed = (actor.retreatSpeed || 1) + 1;
+      actor.retreatTargetBonus = (actor.retreatTargetBonus || 0) + 1;
+      effectLog += ` ${actor.name} Retreat roll requirement eased by 1!`;
+      break;
+    }
+    case 10: {
+      if (target) {
+        const tempHp = actor.hp;
+        actor.hp = target.hp;
+        target.hp = tempHp;
+        effectLog += ` Swapped HP with ${target.name}! (${actor.name}: ${actor.hp} HP, ${target.name}: ${target.hp} HP)`;
+      }
+      break;
+    }
+    case 11: {
+      const r = rollData?.roll;
+      if (r) {
+        if (r <= 2) {
+          actor.hp = Math.max(1, (actor.hp || 0) - 20);
+          effectLog += ` Fate Roll [${r}]: Lost -20 HP!`;
+        } else if (r <= 4) {
+          const cap = actor.maxHp || actor.maxHP || 100;
+          actor.hp = Math.min(cap, (actor.hp || 0) + 20);
+          effectLog += ` Fate Roll [${r}]: Recovered +20 HP!`;
+        } else {
+          actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + 1);
+          effectLog += ` Fate Roll [${r}]: Gained +1 ET!`;
+        }
+      }
+      break;
+    }
+    case 12:
+    case 13:
+    case 14:
+    case 20: {
+      actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + 1);
+      effectLog += ` ${actor.name} gained +1 Energy Token!`;
+      break;
+    }
+    case 15: {
+      nextPlayers.forEach((p, idx) => {
+        if ((p.hp || 0) > 0 && !p.isDefeated) {
+          nextPlayers[idx] = { ...p, hp: Math.max(1, p.hp - 20) };
+        }
+      });
+      effectLog += ` Global Disaster: Every active character suffered -20 HP!`;
+      break;
+    }
+    case 16: {
+      if (rollData?.outcome?.includes('JACKPOT')) {
+        actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + 3);
+        effectLog += ` 🎲 3-Dice Roll [${rollData?.roll || 'match'}]: TRIPLE MATCH! +3 ET awarded!`;
+      } else {
+        effectLog += ` 🎲 3-Dice Roll [${rollData?.roll || 'complete'}]: No triple match (0 ET).`;
+      }
+      break;
+    }
+    case 17: {
+      if (target && target.actionCardsHand.length > 0) {
+        const randIdx = Math.floor(Math.random() * target.actionCardsHand.length);
+        const [stolenCard] = target.actionCardsHand.splice(randIdx, 1);
+        actor.actionCardsHand.push(stolenCard);
+        effectLog += ` Stole "${stolenCard?.name || 'Action Card'}" from ${target.name}!`;
+      }
+      break;
+    }
+    default:
+      break;
+  }
+
+  return { players: nextPlayers, effectLog };
 }

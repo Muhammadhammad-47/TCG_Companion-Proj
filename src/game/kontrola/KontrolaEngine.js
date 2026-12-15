@@ -1964,7 +1964,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     // Per official rules (lines 67-73): Higher RP makes retreat easier (RP 5 -> 1+, RP 2 -> 4+). Formula: roll >= max(1, 6 - RP)
     const attackerCharData = attackerChar || KONTROLA_CHARACTERS[newAttackerState.characterId || 'chynaman'];
     const charRP = attackerCharData?.retreatSpeed || attackerCharData?.rp || 1;
-    const targetRollReq = Math.max(1, 6 - charRP);
+    const targetRollReq = attackerCharData?.retreatTarget ?? Math.max(1, Number(charRP) || 1);
 
     // Roll 1 die
     const retreatRoll = rollDice(1);

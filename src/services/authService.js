@@ -458,6 +458,44 @@ export const authService = {
     return data;
   },
 
+  async pruneOldMatchRecords(keepCount = 25) {
+    if (!supabase) return;
+    try {
+      const { data: allRows } = await supabase
+        .from('matches')
+        .select('id, created_at')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (allRows && allRows.length > keepCount) {
+        const idsToDelete = allRows.slice(keepCount).map(r => r.id).filter(Boolean);
+        if (idsToDelete.length > 0) {
+          await supabase.from('matches').delete().in('id', idsToDelete);
+        }
+      }
+    } catch (pruneErr) {
+      console.warn('Failed to prune old matches:', pruneErr);
+    }
+  },
+
+  async deleteMatchRecord(matchId = null, roomCode = null) {
+    if (!supabase) return { ok: true, error: null };
+    try {
+      let lastError = null;
+      if (matchId && !String(matchId).startsWith('log_')) {
+        const { error } = await supabase.from('matches').delete().eq('id', matchId);
+        if (error) lastError = error;
+      }
+      if (roomCode) {
+        const { error } = await supabase.from('matches').delete().eq('room_code', roomCode);
+        if (error) lastError = error;
+      }
+      if (lastError) return { ok: false, error: lastError.message };
+      return { ok: true, error: null };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Failed to delete match record' };
+    }
+  },
+
   async fetchMatchHistory(limit = 50) {
     if (!supabase) return [];
     const { data, error } = await supabase

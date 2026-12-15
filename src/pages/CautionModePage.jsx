@@ -17,10 +17,11 @@ import {
   Shield,
   Swords,
   SkipForward,
-  Dices
+  Dices,
+  Clock
 } from 'lucide-react';
 import './CautionModePage.css';
-import { CHARACTERS, getAssetUrl } from '../game/data/characters';
+import { CHARACTERS, getAssetUrl, getCharacterLevelData } from '../game/data/characters';
 import ElementIcon from '../game/components/ElementIcon';
 import { characterLicenseService } from '../services/characterLicenseService';
 import { authService } from '../services/authService';
@@ -35,9 +36,18 @@ import {
   joinGameRoomAsCaution,
   updateGameRoom
 } from '../services/roomService';
-import { advanceTurn, drawRandomCards, checkZombieStatus } from '../game/utils/gameEngine';
+import { matchConsoleLogService } from '../services/matchConsoleLogService';
+import { advanceTurn, drawRandomCards, checkZombieStatus, resolveFateCardEffect } from '../game/utils/gameEngine';
+import { generateFateDeck } from '../game/data/fateCards';
+import FateCardModal from '../game/components/FateCardModal';
+import CardZoneModal from '../game/components/CardZoneModal';
 import CardActionModal from '../game/components/CardActionModal';
 import DiceRollerModal from '../game/components/DiceRollerModal';
+import KontrolModal from '../game/components/KontrolModal';
+import BlitzModal from '../game/components/BlitzModal';
+import ReserveEnergyModal from '../game/components/ReserveEnergyModal';
+import XChangeModal from '../game/components/XChangeModal';
+import RetreatModal from '../game/components/RetreatModal';
 import { soundFX } from '../game/utils/audio';
 import { StoreModal } from '../components/StoreModal';
 import QRScannerModal from '../components/QRScannerModal';
@@ -69,12 +79,24 @@ export default function CautionModePage() {
   const [playerHP, setPlayerHP] = useState(100);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState('');
+  const [takenRoomCharacters, setTakenRoomCharacters] = useState([]);
   const [showCardActionModal, setShowCardActionModal] = useState(false);
   const [showDiscardModal, setShowDiscardModal] = useState(false);
+  const [showReserveModal, setShowReserveModal] = useState(false);
   const [isTurnModalMinimized, setIsTurnModalMinimized] = useState(false);
   const [selectedTargetId, setSelectedTargetId] = useState(null);
   const [activeDiceCombatData, setActiveDiceCombatData] = useState(null);
+  const [activeKontrolData, setActiveKontrolData] = useState(null);
+  const [activeBlitzData, setActiveBlitzData] = useState(null);
+  const [xChangeModalData, setXChangeModalData] = useState(null);
+  const [activeRetreatData, setActiveRetreatData] = useState(null);
+  const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
+  const [showCardZoneModal, setShowCardZoneModal] = useState(false);
+  const [cautionBurnResolvedTurnKey, setCautionBurnResolvedTurnKey] = useState(null);
+  const [cautionExtinguishResult, setCautionExtinguishResult] = useState(null);
   const [turnError, setTurnError] = useState(null);
+  const cautionTurnDuration = roomGameState?.turnDuration || 60;
+  const [cautionSecondsLeft, setCautionSecondsLeft] = useState(cautionTurnDuration);
   const lastLocalCautionActionAtRef = useRef(0);
   const registeredCautionRoomRef = useRef(null);
 
@@ -113,7 +135,7 @@ export default function CautionModePage() {
       const licenses = await characterLicenseService.getAllCharacterLicenses(uid);
       const verified = [];
       for (const [charId, lic] of Object.entries(licenses)) {
-        if (lic && lic.isUnlocked && CHARACTERS[charId]) {
+        if (lic && (lic.isUnlocked || lic.canPlay) && CHARACTERS[charId]) {
           verified.push({
             ...CHARACTERS[charId],
             license: lic
@@ -134,7 +156,7 @@ export default function CautionModePage() {
       const verified = [];
       for (const char of Object.values(CHARACTERS)) {
         const lic = characterLicenseService.getLicenseSync(uid, char.id);
-        if (lic && lic.isUnlocked) {
+        if (lic && (lic.isUnlocked || lic.canPlay)) {
           verified.push({ ...char, license: lic });
         }
       }
@@ -208,6 +230,53 @@ export default function CautionModePage() {
     return null;
   };
 
+  // Pre-check taken characters when a valid room code is typed before joining
+  useEffect(() => {
+    if (isJoined) return;
+    const cleanCode = (joinCode || '').toUpperCase().trim();
+    if (cleanCode.length < 4) {
+      setTakenRoomCharacters([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetchGameRoom(cleanCode);
+        if (cancelled) return;
+        const players = Array.isArray(res?.gameState?.players) ? res.gameState.players : [];
+        const myCautionId = currentUser?.id ? `caution_${currentUser.id}` : null;
+        const myUsername = (userProfile?.username || userProfile?.display_name || '').trim().toLowerCase();
+        const takenIds = players
+          .filter(p => {
+            if (!p || typeof p !== 'object') return false;
+            const isOwnSlot = (p.isCautionMode || p.isRemote) && !p.isCaptain && (
+              (myCautionId && String(p.id) === String(myCautionId)) ||
+              (myUsername && (p.name || '').trim().toLowerCase() === myUsername)
+            );
+            return !isOwnSlot;
+          })
+          .map(p => String(p.characterId || '').toLowerCase())
+          .filter(Boolean);
+        setTakenRoomCharacters(takenIds);
+        if (takenIds.length > 0 && selectedCharacterId && takenIds.includes(String(selectedCharacterId).toLowerCase())) {
+          const nextFree = ownedCards.find(c => !takenIds.includes(String(c.id).toLowerCase()));
+          if (nextFree) {
+            setSelectedCharacterId(nextFree.id);
+          } else {
+            setSelectedCharacterId(null);
+            setSyncStatus('That character is already chosen in this room. Please choose another character.');
+          }
+        }
+      } catch {
+        // Ignore transient lookup errors while typing room code
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [joinCode, isJoined, ownedCards, selectedCharacterId]);
+
   const handleJoinSession = async () => {
     const cleanCode = (joinCode || '').toUpperCase().trim();
     if (!cleanCode || cleanCode.length < 4) {
@@ -215,11 +284,16 @@ export default function CautionModePage() {
       return;
     }
 
+    const selectedCharObj = CHARACTERS[selectedCharacterId] || ownedCards[0] || CHARACTERS.chynaman;
+    if (!selectedCharacterId || takenRoomCharacters.includes(String(selectedCharObj?.id || '').toLowerCase())) {
+      setSyncStatus(`${selectedCharObj?.name || 'That character'} is already chosen in this room. Please choose another character.`);
+      return;
+    }
+
     setIsSyncing(true);
     setSyncStatus('Connecting to Score Calculator room...');
 
     try {
-      const selectedCharObj = CHARACTERS[selectedCharacterId] || ownedCards[0] || CHARACTERS.chynaman;
       const cautionPlayerPayload = {
         id: currentUser?.id ? `caution_${currentUser.id}` : `caution_${Date.now()}`,
         name: userProfile?.username || userProfile?.display_name || selectedCharObj?.name || 'Remote Duelist',
@@ -235,6 +309,9 @@ export default function CautionModePage() {
         setConnectedRoomCode(cleanCode);
         setRoomGameState(joinRes.gameState);
         setLinkedRoomPlayerId(joinRes.player?.id || resolveMatchedPlayerId(joinRes.gameState, selectedCharObj?.id) || cautionPlayerPayload.id);
+        if (joinRes.player?.characterId) {
+          setSelectedCharacterId(joinRes.player.characterId);
+        }
         setActiveSession(null);
         setIsJoined(true);
         setSyncStatus(`Live Sync Active · Room #${cleanCode}`);
@@ -243,7 +320,13 @@ export default function CautionModePage() {
         return;
       }
 
-      if (joinRes?.error && (joinRes.error.includes('locked') || joinRes.error.includes('full'))) {
+      if (joinRes?.takenCharacterIds) {
+        setTakenRoomCharacters(joinRes.takenCharacterIds);
+        const nextFree = ownedCards.find(c => !joinRes.takenCharacterIds.includes(String(c.id).toLowerCase()));
+        if (nextFree) setSelectedCharacterId(nextFree.id);
+      }
+
+      if (joinRes?.error && (joinRes.error.includes('locked') || joinRes.error.includes('full') || joinRes.error.includes('already chosen'))) {
         setSyncStatus(joinRes.error);
         setIsSyncing(false);
         return;
@@ -332,29 +415,63 @@ export default function CautionModePage() {
   const roomPlayers = rawPlayers.map((p) => {
     if (p && typeof p === 'object') {
       const charDef = CHARACTERS[p.characterId] || {};
+      const lvl = p.level ?? 1;
+      const lvlData = getCharacterLevelData(p.characterId, lvl);
+      const resolvedMaxHp = p.maxHp ?? p.startingHP ?? lvlData.hp ?? p.maxHP ?? charDef.baseHP ?? 100;
       return {
         ...p,
-        hp: p.hp ?? p.startingHP ?? charDef.baseHP ?? 100,
-        maxHP: p.maxHP ?? charDef.maxHP ?? 200,
+        hp: p.hp ?? p.startingHP ?? lvlData.hp ?? charDef.baseHP ?? 100,
+        maxHp: resolvedMaxHp,
+        maxHP: resolvedMaxHp,
         energyTokens: p.energyTokens ?? p.startingET ?? 5,
         shield: p.shield ?? 0,
-        level: p.level ?? 1
+        maxShield: p.maxShield ?? p.shield ?? 0,
+        level: lvl,
+        reserveHp: p.reserveHp ?? lvlData.reserveHp ?? 0,
+        maxReserveHp: p.maxReserveHp ?? lvlData.reserveHp ?? 0,
+        reserveThreshold: p.reserveThreshold ?? lvlData.threshold ?? 0,
+        reserveUnlocked: p.reserveUnlocked ?? lvlData.reserveUnlocked ?? false
       };
     }
     const cState = roomGameState?.characterStates?.[p] || {};
+    const charId = cState.id || cState.characterId;
+    const lvl = cState.level ?? 1;
+    const lvlData = getCharacterLevelData(charId, lvl);
+    const resolvedMaxHp = cState.maxHp ?? cState.maxHP ?? lvlData.hp ?? 100;
     return {
       id: p,
       name: roomGameState?.playerNames?.[p] || cState.name || String(p),
-      characterId: cState.id || cState.characterId,
-      hp: cState.hp ?? 100,
+      characterId: charId,
+      hp: cState.hp ?? lvlData.hp ?? 100,
+      maxHp: resolvedMaxHp,
+      maxHP: resolvedMaxHp,
       energyTokens: cState.energyTokens ?? 5,
       shield: cState.shield ?? 0,
-      level: cState.level ?? 1
+      maxShield: cState.maxShield ?? cState.shield ?? 0,
+      level: lvl,
+      reserveHp: cState.reserveHp ?? lvlData.reserveHp ?? 0,
+      maxReserveHp: cState.maxReserveHp ?? lvlData.reserveHp ?? 0,
+      reserveThreshold: cState.reserveThreshold ?? lvlData.threshold ?? 0,
+      reserveUnlocked: cState.reserveUnlocked ?? lvlData.reserveUnlocked ?? false
     };
   });
   const matchedPlayer = roomPlayers.find(p => String(p.id) === String(linkedRoomPlayerId)) || null;
   const cautionOpponents = roomPlayers.filter(p => String(p.id) !== String(linkedRoomPlayerId) && !p.isDefeated && (p.hp ?? 100) > 0);
   const defaultCautionTarget = cautionOpponents.find(p => String(p.id) === String(selectedTargetId)) || cautionOpponents[0] || null;
+
+  // Register Caution Mode player logging so Caution Mode matches appear in Match History & Console Logs
+  useEffect(() => {
+    if (!isJoined || !connectedRoomCode || !linkedRoomPlayerId) return;
+    matchConsoleLogService.setMatchContext({
+      roomCode: connectedRoomCode,
+      playerId: String(linkedRoomPlayerId),
+      playerName: matchedPlayer?.name || userProfile?.username || 'Caution Player',
+      role: 'CAUTION'
+    });
+    return () => {
+      matchConsoleLogService.clearMatchContext();
+    };
+  }, [isJoined, connectedRoomCode, linkedRoomPlayerId]);
 
   // Register this Caution Mode player in the shared room state so the Captain's screen locks during their turn
   useEffect(() => {
@@ -379,14 +496,17 @@ export default function CautionModePage() {
   const liveHP = matchedPlayer ? (matchedPlayer.hp ?? 0) : playerHP;
   const liveET = matchedPlayer ? (matchedPlayer.energyTokens ?? 0) : 5;
   const liveShield = matchedPlayer ? (matchedPlayer.shield ?? 0) : 0;
+  const liveMaxShield = matchedPlayer ? (matchedPlayer.maxShield ?? matchedPlayer.shield ?? 0) : 0;
+  const liveShieldDisplay = liveShield > 0 ? `${liveShield}/${liveMaxShield || liveShield}` : '0';
   const liveLevel = matchedPlayer ? (matchedPlayer.level ?? 1) : 1;
   const cardHistoryLogs = roomGameState?.logs || roomGameState?.history || [];
 
   const activeTurnIdxForCheck = typeof roomGameState?.activePlayerIndex === 'number'
     ? roomGameState.activePlayerIndex
     : -1;
-  const currentTurnPlayerId = roomGameState?.turn
-    || (activeTurnIdxForCheck >= 0 && roomPlayers[activeTurnIdxForCheck] ? roomPlayers[activeTurnIdxForCheck].id : null);
+  const currentTurnPlayerId = (activeTurnIdxForCheck >= 0 && roomPlayers[activeTurnIdxForCheck])
+    ? roomPlayers[activeTurnIdxForCheck].id
+    : (roomGameState?.turn || null);
   const isMyTurn = Boolean(
     isJoined &&
     connectedRoomCode &&
@@ -405,6 +525,61 @@ export default function CautionModePage() {
       setIsTurnModalMinimized(false);
     }
   }, [isMyTurn]);
+
+  const cautionTurnKey = `${currentTurnPlayerId || ''}:${roomGameState?.turnNumber || 1}`;
+  const isCautionBurnPromptOpen = Boolean(
+    isMyTurn &&
+    (matchedPlayer?.burnCount || 0) > 0 &&
+    cautionBurnResolvedTurnKey !== cautionTurnKey
+  );
+
+  const remotePendingCombat = roomGameState?.pendingCombat || null;
+  const isCautionDefenderInPending = Boolean(
+    isJoined &&
+    remotePendingCombat &&
+    linkedRoomPlayerId != null &&
+    String(remotePendingCombat.defenderId) === String(linkedRoomPlayerId)
+  );
+  const isCautionAttackerInPending = Boolean(
+    isJoined &&
+    remotePendingCombat &&
+    linkedRoomPlayerId != null &&
+    String(remotePendingCombat.attackerId) === String(linkedRoomPlayerId)
+  );
+
+  const hasCautionPausedModal = Boolean(
+    activeDiceCombatData ||
+    isCautionDefenderInPending ||
+    isCautionAttackerInPending ||
+    activeKontrolData ||
+    activeBlitzData ||
+    activeRetreatData ||
+    xChangeModalData ||
+    showReserveModal ||
+    isFateCardModalOpen ||
+    isCautionBurnPromptOpen
+  );
+
+  // Turn Timer synced to turn transitions (with large 10..1 countdown)
+  useEffect(() => {
+    setCautionSecondsLeft(cautionTurnDuration);
+  }, [currentTurnPlayerId, roomGameState?.turnNumber, cautionTurnDuration]);
+
+  useEffect(() => {
+    if (!isJoined || !roomGameState || roomGameState.status === 'setup' || roomGameState.winner || hasCautionPausedModal) return;
+    const interval = setInterval(() => {
+      setCautionSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isJoined, roomGameState?.status, Boolean(roomGameState?.winner), hasCautionPausedModal, currentTurnPlayerId, roomGameState?.turnNumber]);
+
+  // Auto-end turn when timer hits 0 on Caution Mode player's own turn
+  useEffect(() => {
+    if (cautionSecondsLeft !== 0 || !isMyTurn || hasCautionPausedModal || roomGameState?.winner) return;
+    setShowCardActionModal(false);
+    setShowDiscardModal(false);
+    handleCautionEndTurn();
+  }, [cautionSecondsLeft, isMyTurn, hasCautionPausedModal, roomGameState?.winner]);
 
   // Sync Caution Mode player's own turn action back to Score Calculator room
   const commitRoomStateUpdate = async (nextState) => {
@@ -437,6 +612,126 @@ export default function CautionModePage() {
     return nextHand;
   };
 
+  const handleCautionRollExtinguishFire = async () => {
+    if (!isMyTurn || !matchedPlayer || !roomGameState) return;
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    const isDoubles = d1 === d2;
+    const burnDmg = (matchedPlayer.burnCount || 1) * 10;
+    setCautionExtinguishResult({ success: isDoubles, d1, d2, damage: isDoubles ? 0 : burnDmg });
+    soundFX?.playDiceRoll?.();
+
+    const updatedPlayers = roomPlayers.map(p => {
+      if (String(p.id) !== String(matchedPlayer.id)) return p;
+      const nextHp = isDoubles ? (p.hp || 0) : Math.max(0, (p.hp || 0) - burnDmg);
+      return checkZombieStatus({
+        ...p,
+        hp: nextHp,
+        burnCount: isDoubles ? 0 : (p.burnCount || 0),
+        isDefeated: nextHp <= 0
+      });
+    });
+
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: isDoubles
+        ? `💧 Rolled doubles [${d1}, ${d2}] and EXTINGUISHED the Fire Flame! (0 HP) (Caution Mode)`
+        : `🔥 Rolled [${d1}, ${d2}] (no doubles) — suffered -${burnDmg} HP Fire Flame Burn! (Caution Mode)`,
+      type: isDoubles ? 'heal' : 'burn',
+      amount: isDoubles ? '0 HP' : `-${burnDmg} HP`
+    };
+
+    if (isDoubles) soundFX?.playEnergy?.();
+    else soundFX?.playDamage?.();
+
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+
+    setTimeout(() => {
+      setCautionExtinguishResult(null);
+      setCautionBurnResolvedTurnKey(cautionTurnKey);
+    }, 1500);
+  };
+
+  const handleCautionSkipExtinguishFire = async () => {
+    if (!isMyTurn || !matchedPlayer || !roomGameState) return;
+    const burnDmg = (matchedPlayer.burnCount || 1) * 10;
+    const updatedPlayers = roomPlayers.map(p => {
+      if (String(p.id) !== String(matchedPlayer.id)) return p;
+      const nextHp = Math.max(0, (p.hp || 0) - burnDmg);
+      return checkZombieStatus({
+        ...p,
+        hp: nextHp,
+        isDefeated: nextHp <= 0
+      });
+    });
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: `🔥 Skipped extinguish roll — suffered -${burnDmg} HP Fire Flame Burn (Caution Mode)`,
+      type: 'burn',
+      amount: `-${burnDmg} HP`
+    };
+    soundFX?.playDamage?.();
+    setCautionBurnResolvedTurnKey(cautionTurnKey);
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionDrawFateCard = async () => {
+    if (!matchedPlayer || !roomGameState) return;
+    const drawn = generateFateDeck()[0];
+    if (!drawn) return;
+    const updatedPlayers = roomPlayers.map(p => (
+      String(p.id) === String(matchedPlayer.id)
+        ? { ...p, fateCardsHand: [...(p.fateCardsHand || []), drawn] }
+        : p
+    ));
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: `Drew Fate Card #${drawn.cardNumber} (${drawn.title}) (Caution Mode)`,
+      type: 'fate',
+      amount: '+1 Fate'
+    };
+    soundFX?.playCard?.();
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionPlayFateCard = async ({ card, targetId, rollData }) => {
+    if (!matchedPlayer || !roomGameState) return;
+    const { players: nextPlayers, effectLog } = resolveFateCardEffect(roomPlayers, matchedPlayer.id, { card, targetId, rollData });
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: `${effectLog} (Caution Mode)`,
+      type: 'fate',
+      amount: `#${card.cardNumber}`
+    };
+    soundFX?.playEnergy?.();
+    setIsFateCardModalOpen(false);
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: nextPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
   const handleCautionClaimET = async () => {
     if (!isMyTurn || !matchedPlayer || matchedPlayer.claimedTurnET) return;
     soundFX?.playPowerUp?.();
@@ -455,6 +750,81 @@ export default function CautionModePage() {
     await commitRoomStateUpdate({
       ...roomGameState,
       players: updatedPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionRecoverReserve = async (chosenAmount) => {
+    if (!isMyTurn || !matchedPlayer || !matchedPlayer.reserveUnlocked) return;
+    if ((matchedPlayer.energyTokens || 0) < 2) {
+      setTurnError('Reserve Energy Recovery requires 2 Energy Tokens (ET).');
+      return;
+    }
+    const maxHp = matchedPlayer.maxHp || matchedPlayer.maxHP || 100;
+    const missingHp = Math.max(0, maxHp - (matchedPlayer.hp || 0));
+    const lvlData = getCharacterLevelData(matchedPlayer.characterId, matchedPlayer.level ?? 1);
+    const threshold = matchedPlayer.reserveThreshold ?? lvlData.threshold ?? 0;
+    if (threshold > 0 && missingHp < threshold) {
+      setTurnError(`Reserve Energy activates after taking at least -${threshold} HP damage.`);
+      return;
+    }
+    const maxHeal = Math.min(matchedPlayer.reserveHp || 0, missingHp);
+    const healAmount = Math.min(maxHeal, Math.max(1, Number(chosenAmount) || 0));
+    if (healAmount <= 0) return;
+
+    const updatedPlayers = roomPlayers.map(p => (
+      String(p.id) === String(matchedPlayer.id)
+        ? {
+            ...p,
+            hp: (p.hp || 0) + healAmount,
+            reserveHp: Math.max(0, (p.reserveHp || 0) - healAmount),
+            energyTokens: Math.max(0, (p.energyTokens || 0) - 2),
+            reserveActivations: (p.reserveActivations || 0) + 1
+          }
+        : p
+    ));
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: `Activated Energy Reserve Recovery (+${healAmount} HP, spent 2 ET) (Caution Mode)`,
+      type: 'heal',
+      amount: `+${healAmount} HP`
+    };
+    if (soundFX?.playReserveEnergy) soundFX.playReserveEnergy();
+    else soundFX?.playHeal?.();
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionReleaseReserve = async (reserveHp = 30) => {
+    if (!matchedPlayer) return;
+    const updatedPlayers = roomPlayers.map(p => (
+      String(p.id) === String(matchedPlayer.id)
+        ? {
+            ...p,
+            reserveUnlocked: true,
+            reserveHp: (p.reserveHp && p.reserveHp > 0) ? p.reserveHp : reserveHp,
+            maxReserveHp: (p.maxReserveHp && p.maxReserveHp > 0) ? p.maxReserveHp : reserveHp
+          }
+        : p
+    ));
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: `Released Energy Reserve (+${reserveHp} Reserve HP) (Caution Mode)`,
+      type: 'energy',
+      amount: `+${reserveHp} Reserve`
+    };
+    soundFX?.playLevelUp?.();
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      pendingCombat: null,
       history: [newLog, ...(roomGameState?.history || [])]
     });
   };
@@ -462,7 +832,13 @@ export default function CautionModePage() {
   const handleCautionEndTurn = async () => {
     if (!isMyTurn || !roomGameState) return;
     soundFX?.playMenuHover?.();
-    const nextState = advanceTurn(roomGameState);
+    const safeIdx = (typeof roomGameState.activePlayerIndex === 'number' && roomPlayers[roomGameState.activePlayerIndex])
+      ? roomGameState.activePlayerIndex
+      : Math.max(0, roomPlayers.findIndex(p => String(p.id) === String(linkedRoomPlayerId)));
+    const nextState = advanceTurn({
+      ...roomGameState,
+      activePlayerIndex: safeIdx
+    });
     await commitRoomStateUpdate(nextState);
   };
 
@@ -513,16 +889,50 @@ export default function CautionModePage() {
           actionCardsHand: replaceHandCard(p.actionCardsHand, playedInstanceId),
           turnActionCompleted: true
         };
-        if (type === 'heal' || type === 'vitality') {
+        if (type === 'heal') {
           const maxCap = p.maxHp || p.startingHP || 100;
           const healed = Math.min(maxCap, (p.hp || 0) + (amount || 10));
           amtText = `+${healed - (p.hp || 0)} HP`;
           nextP.hp = healed;
           logText = `Used ${cardName || 'Heal'} (+${amount || 10} HP)`;
+        } else if (type === 'vitality') {
+          const vitAmount = cardName?.includes('V10') ? 10 :
+            cardName?.includes('V20') ? 20 :
+              cardName?.includes('V30') ? 30 :
+                cardName?.includes('V40') ? 40 : (amount || 10);
+          const charKey = (p.characterId || p.id || 'chynaman').toLowerCase();
+          const l2Threshold = charKey === 'shroomy' ? 110 : (charKey === 'bee' || charKey === 'poochi' ? 120 : 150);
+          const l3Threshold = charKey === 'shroomy' ? 130 : (charKey === 'bee' || charKey === 'poochi' ? 140 : 200);
+          const l4Threshold = charKey === 'shroomy' ? 195 : (charKey === 'poochi' ? 210 : (charKey === 'bee' ? 250 : 300));
+
+          const oldLvl = p.level || 1;
+          const nextHP = (p.hp || 0) + vitAmount;
+          let newLvl = oldLvl;
+          if (nextHP >= l4Threshold) newLvl = 4;
+          else if (nextHP >= l3Threshold) newLvl = 3;
+          else if (nextHP >= l2Threshold) newLvl = 2;
+
+          const lvlData = getCharacterLevelData(charKey, newLvl);
+          const resolvedMaxHp = Math.max(p.maxHp || 0, lvlData.hp, nextHP);
+          nextP.level = newLvl;
+          nextP.maxHP = resolvedMaxHp;
+          nextP.maxHp = resolvedMaxHp;
+          nextP.hp = nextHP;
+          if (newLvl !== oldLvl) {
+            nextP.maxReserveHp = lvlData.reserveHp;
+            nextP.reserveHp = Math.max(p.reserveHp || 0, lvlData.reserveHp);
+            nextP.reserveThreshold = lvlData.threshold;
+            nextP.reserveUnlocked = lvlData.reserveUnlocked;
+          }
+          amtText = `+${vitAmount} Max HP, Lv.${nextP.level}`;
+          logText = `Used ${cardName || 'Vitality'} (Caution Mode)`;
         } else if (type === 'shield') {
           const upperCardName = (cardName || '').toUpperCase();
           const lowerCardId = (actionCardId || '').toLowerCase();
-          nextP.shield = (p.shield || 0) + (amount || 25);
+          const prevShield = p.shield || 0;
+          const addedShield = amount || 25;
+          nextP.shield = prevShield + addedShield;
+          nextP.maxShield = prevShield <= 0 ? nextP.shield : Math.max(p.maxShield || 0, nextP.shield);
           if (upperCardName.includes('SACRED') || lowerCardId.includes('sacred')) {
             nextP.sacredProtection = true;
             nextP.poisonCards = 0;
@@ -596,11 +1006,12 @@ export default function CautionModePage() {
     await commitRoomStateUpdate({
       ...roomGameState,
       players: updatedPlayers,
+      pendingCombat: null,
       history: [newLog, ...(roomGameState?.history || [])]
     });
   };
 
-  const handleCautionInitiateCombat = ({ attacker, defender, actionCard, characterMove, amplifyBonus = 0, isBackStab = false }) => {
+  const handleCautionInitiateCombat = async ({ attacker, defender, actionCard, characterMove, amplifyBonus = 0, isBackStab = false }) => {
     if (!isMyTurn || !matchedPlayer) return;
     setShowCardActionModal(false);
     setTurnError(null);
@@ -609,7 +1020,10 @@ export default function CautionModePage() {
       setTurnError(`Insufficient ET! Need ${totalET} ET, have ${attacker?.energyTokens || 0} ET.`);
       return;
     }
-    setActiveDiceCombatData({
+    const combatPayload = {
+      combatId: `combat_${Date.now()}`,
+      attackerId: attacker.id,
+      defenderId: defender?.id,
       attacker,
       defender,
       actionCard,
@@ -617,7 +1031,32 @@ export default function CautionModePage() {
       amplifyBonus,
       totalET,
       playerCount: roomPlayers.length,
-      isBackStab
+      isBackStab,
+      phase: 'clash',
+      hasAttackerRolled: false,
+      hasDefenderRolled: false,
+      clashAtkDice: [3, 4],
+      clashDefDice: [3, 3],
+      multDie: 3,
+      doublesAlert: false,
+      result: null,
+      updatedAt: Date.now()
+    };
+    setActiveDiceCombatData(combatPayload);
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      pendingCombat: combatPayload
+    });
+  };
+
+  const handleCautionSyncCombatState = async (patch) => {
+    if (!roomGameState?.pendingCombat) return;
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      pendingCombat: {
+        ...roomGameState.pendingCombat,
+        ...patch
+      }
     });
   };
 
@@ -630,22 +1069,54 @@ export default function CautionModePage() {
 
     const updatedPlayers = roomPlayers.map(p => {
       if (String(p.id) === String(attacker.id)) {
+        let extraTurns = p.extraTurns || 0;
+        const isAttackX1 = (actionCard?.name || '').toUpperCase().includes('ATTACK X1') || actionCard?.id === 'atk_x1';
+        const isAttackX2 = (actionCard?.name || '').toUpperCase().includes('ATTACK X2') || actionCard?.id === 'atk_x2';
+        if (isAttackX1) {
+          extraTurns = 0;
+        } else if (isAttackX2) {
+          extraTurns = p.retreatedThisTurn ? 0 : (p.extraTurns > 0 ? 0 : 1);
+        } else if ((result?.extraTurnsGranted || 0) > 0) {
+          extraTurns += result.extraTurnsGranted;
+        }
+
+        let updatedCharMoves = p.characterCardMoves ? [...p.characterCardMoves] : [];
+        if (characterMove && updatedCharMoves.length > 0) {
+          const moveIdx = updatedCharMoves.findIndex(m => m.id === characterMove?.id || m.name === characterMove?.name);
+          if (moveIdx !== -1) updatedCharMoves.splice(moveIdx, 1);
+          else updatedCharMoves.shift();
+        }
+
+        const drawnAtkFate = result?.atkDoubles ? generateFateDeck()[0] : null;
         const nextA = {
           ...p,
           energyTokens: Math.max(0, (p.energyTokens || 0) - (totalET || 0)),
           actionCardsHand: replaceHandCard(p.actionCardsHand, actionCard?.instanceId),
+          characterCardMoves: updatedCharMoves,
+          fateCardsHand: drawnAtkFate ? [...(p.fateCardsHand || []), drawnAtkFate] : (p.fateCardsHand || []),
+          extraTurns,
           turnActionCompleted: true
         };
         return checkZombieStatus(nextA);
       }
       if (defender && String(p.id) === String(defender.id)) {
         let nextHp = Math.max(0, (p.hp || 0) - damage);
+        const nextShield = result?.newShield !== undefined ? result.newShield : (p.shield || 0);
         const nextD = {
           ...p,
           hp: nextHp,
+          shield: nextShield,
+          ...(nextShield <= 0 ? {
+            maxShield: 0,
+            hasBasicShield: false,
+            hasAdvanceShield: false,
+            hasFireShield: false,
+            sacredProtection: false
+          } : {}),
           isDefeated: nextHp <= 0,
           poisonCards: (p.poisonCards || 0) + (result?.poisonStacks || 0),
-          burnCount: (p.burnCount || 0) + (result?.isMiss ? 0 : (result?.burnStacks || 0))
+          burnCount: (p.burnCount || 0) + (result?.isMiss ? 0 : (result?.burnStacks || 0)),
+          fateCardsHand: result?.defDoubles ? [...(p.fateCardsHand || []), generateFateDeck()[0]] : (p.fateCardsHand || [])
         };
         return checkZombieStatus(nextD);
       }
@@ -665,7 +1136,244 @@ export default function CautionModePage() {
     await commitRoomStateUpdate({
       ...roomGameState,
       players: updatedPlayers,
+      pendingCombat: null,
       history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionCompleteKontrol = async ({ attackerId, targetId, success, chosenOption, stolenCardId, forcedTargetId }) => {
+    setActiveKontrolData(null);
+    if (!roomGameState || !matchedPlayer) return;
+
+    const attacker = roomPlayers.find(p => String(p.id) === String(attackerId));
+    const target = roomPlayers.find(p => String(p.id) === String(targetId));
+    let stolenCard = null;
+    let forceAttackVictim = null;
+
+    if (success && chosenOption === 'steal_card' && stolenCardId && target) {
+      stolenCard = (target.actionCardsHand || []).find(c => c.instanceId === stolenCardId) || null;
+    }
+    if (success && chosenOption === 'force_attack' && forcedTargetId) {
+      forceAttackVictim = roomPlayers.find(p => String(p.id) === String(forcedTargetId)) || null;
+    }
+
+    const updatedPlayers = roomPlayers.map(p => {
+      let updated = { ...p };
+      if (String(p.id) === String(attackerId)) {
+        const newHand = [...(updated.actionCardsHand || [])];
+        if (stolenCard) {
+          newHand.push({ ...stolenCard, instanceId: `stolen_${Date.now()}_${Math.random()}` });
+        }
+        updated.energyTokens = Math.max(0, (updated.energyTokens || 0) - 3);
+        updated.turnActionCompleted = true;
+        updated.actionCardsHand = newHand;
+        updated.kontrolUsesLeft = Math.max(0, (updated.kontrolUsesLeft ?? 2) - 1);
+        updated.kontrolCooldown = 5;
+      }
+      if (String(p.id) === String(targetId)) {
+        if (stolenCard) {
+          const newHand = (updated.actionCardsHand || []).filter(c => c.instanceId !== stolenCard.instanceId);
+          newHand.push(...drawRandomCards(1));
+          updated.actionCardsHand = newHand;
+        }
+        if (forceAttackVictim && String(forceAttackVictim.id) === String(targetId)) {
+          updated.hp = Math.max(0, (updated.hp || 0) - 25);
+          updated = checkZombieStatus(updated);
+        }
+      }
+      if (forceAttackVictim && String(p.id) === String(forceAttackVictim.id) && String(forceAttackVictim.id) !== String(targetId)) {
+        updated.hp = Math.max(0, (updated.hp || 0) - 25);
+        updated = checkZombieStatus(updated);
+      }
+      return updated;
+    });
+
+    let actionText = `${target?.name || 'Opponent'} resisted Mind Kontrol!`;
+    if (success) {
+      if (chosenOption === 'steal_card') {
+        actionText = `Successfully Kontrolled ${target?.name || 'Opponent'} (Stole 1 Action Card: ${stolenCard?.name || 'None'})`;
+      } else {
+        actionText = `Successfully Kontrolled ${target?.name || 'Opponent'} (Forced attack on ${forceAttackVictim?.name || 'Target'} for 25 AP)`;
+      }
+    }
+
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: attacker?.name || matchedPlayer.name,
+      action: actionText,
+      type: 'kontrol',
+      amount: success ? 'SUCCESS' : 'FAILED'
+    };
+
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionCompleteBlitz = async ({ attackerId, mode, targetId, damage = 200, splitDamage = 50 }) => {
+    setActiveBlitzData(null);
+    if (!roomGameState || !matchedPlayer) return;
+
+    const attacker = roomPlayers.find(p => String(p.id) === String(attackerId));
+    const hpSacrifice = Math.floor((attacker?.hp || 0) * 0.5);
+
+    const updatedPlayers = roomPlayers.map(p => {
+      if (String(p.id) === String(attackerId)) {
+        return {
+          ...p,
+          hp: Math.max(1, (p.hp || 0) - hpSacrifice),
+          energyTokens: Math.max(0, (p.energyTokens || 0) - 5),
+          turnActionCompleted: true,
+          blitzUsesLeft: Math.max(0, (p.blitzUsesLeft ?? 2) - 1),
+          blitzCooldown: 5
+        };
+      }
+      if (mode === 'one_vs_one' && String(p.id) === String(targetId)) {
+        const nextHP = Math.max(0, (p.hp || 0) - damage);
+        return checkZombieStatus({ ...p, hp: nextHP });
+      }
+      if (mode === 'one_vs_all' && String(p.id) !== String(attackerId) && !p.isDefeated) {
+        const nextHP = Math.max(0, (p.hp || 0) - splitDamage);
+        return checkZombieStatus({ ...p, hp: nextHP });
+      }
+      return p;
+    });
+
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: attacker?.name || matchedPlayer.name,
+      action: `Unleashed Saigo No Blitz (${mode === 'one_vs_one' ? '1v1 200 AP' : `1-vs-All ${splitDamage} AP each`})`,
+      type: 'blitz',
+      amount: '-200 AP'
+    };
+
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionConfirmXChange = async (exchangeData) => {
+    if (!xChangeModalData || !roomGameState || !matchedPlayer) return;
+    if (!exchangeData?.attackerCard || !exchangeData?.defenderCard) return;
+
+    const playedId = xChangeModalData.playedInstanceId;
+    const defender = roomPlayers.find(p => String(p.id) === String(xChangeModalData.defenderId));
+    if (!defender) {
+      setXChangeModalData(null);
+      return;
+    }
+
+    const isSameCard = (a, b) => (a?.instanceId && b?.instanceId) ? a.instanceId === b.instanceId : a === b;
+    const updatedPlayers = roomPlayers.map(p => {
+      if (String(p.id) === String(matchedPlayer.id)) {
+        let newHand = (p.actionCardsHand || []).filter(
+          c => !isSameCard(c, exchangeData.attackerCard) && (!playedId || c.instanceId !== playedId)
+        );
+        if (playedId) newHand.push(...drawRandomCards(1));
+        newHand.push(exchangeData.defenderCard);
+        return { ...p, actionCardsHand: newHand, turnActionCompleted: true };
+      }
+      if (String(p.id) === String(defender.id)) {
+        const newHand = (p.actionCardsHand || []).filter(c => !isSameCard(c, exchangeData.defenderCard));
+        newHand.push(exchangeData.attackerCard);
+        return { ...p, actionCardsHand: newHand };
+      }
+      return p;
+    });
+
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: matchedPlayer.name,
+      action: `Used X-CHANGE FULL with ${defender.name}: traded "${exchangeData.attackerCard.name}" for "${exchangeData.defenderCard.name}" (Caution Mode)`,
+      type: 'xchange',
+      amount: '🔄'
+    };
+
+    setXChangeModalData(null);
+    await commitRoomStateUpdate({
+      ...roomGameState,
+      players: updatedPlayers,
+      pendingCombat: null,
+      history: [newLog, ...(roomGameState?.history || [])]
+    });
+  };
+
+  const handleCautionCompleteRetreat = async ({ playerId, success }) => {
+    const playedInstanceId = activeRetreatData?.playedInstanceId;
+    const pendingCombatData = activeRetreatData?.pendingCombatData;
+    setActiveRetreatData(null);
+    if (!roomGameState || !matchedPlayer) return;
+
+    const retreatingPlayer = roomPlayers.find(p => String(p.id) === String(playerId)) || matchedPlayer;
+    const updatedPlayers = roomPlayers.map(p => {
+      if (String(p.id) === String(playerId)) {
+        let newHand = p.actionCardsHand || [];
+        if (playedInstanceId) {
+          newHand = newHand.filter(c => c.instanceId !== playedInstanceId);
+          newHand.push(...drawRandomCards(1));
+        } else {
+          const retreatCardIdx = newHand.findIndex(c => (c.name || c.id || '').toUpperCase().includes('RETREAT'));
+          if (retreatCardIdx !== -1) {
+            newHand = newHand.filter((_, idx) => idx !== retreatCardIdx);
+            newHand.push(...drawRandomCards(1));
+          }
+        }
+        return {
+          ...p,
+          retreatedThisTurn: success,
+          extraTurns: 0,
+          actionCardsHand: newHand,
+          ...(success && !pendingCombatData ? { turnActionCompleted: true } : {})
+        };
+      }
+      return p;
+    });
+
+    const newLog = {
+      turn: roomGameState?.turnNumber || 1,
+      actor: retreatingPlayer.name,
+      action: success
+        ? `${retreatingPlayer.name} rolled Retreat and ESCAPED combat! (Caution Mode)`
+        : `${retreatingPlayer.name} failed Retreat roll! Must stay and fight. (Caution Mode)`,
+      type: 'retreat',
+      amount: success ? 'ESCAPED' : 'FAILED'
+    };
+
+    const nextBaseState = {
+      ...roomGameState,
+      players: updatedPlayers,
+      ...(success ? { pendingCombat: null } : {}),
+      history: [newLog, ...(roomGameState?.history || [])]
+    };
+
+    if (success) {
+      const nextState = advanceTurn(nextBaseState);
+      await commitRoomStateUpdate(nextState);
+    } else {
+      await commitRoomStateUpdate(nextBaseState);
+      if (pendingCombatData) {
+        const freshAtk = updatedPlayers.find(p => String(p.id) === String(pendingCombatData.attacker?.id)) || pendingCombatData.attacker;
+        const freshDef = updatedPlayers.find(p => String(p.id) === String(pendingCombatData.defender?.id)) || pendingCombatData.defender;
+        setActiveDiceCombatData({ ...pendingCombatData, attacker: freshAtk, defender: freshDef });
+      }
+    }
+  };
+
+  const handleCautionExecuteRetreatFromCombat = (role = 'attacker') => {
+    const combatSnapshot = activeDiceCombatData || remotePendingCombat;
+    if (!combatSnapshot) return;
+    const { attacker, defender } = combatSnapshot;
+    const retreatingPlayer = role === 'attacker' ? attacker : defender;
+    setActiveDiceCombatData(null);
+    setActiveRetreatData({
+      attacker: retreatingPlayer,
+      pendingCombatData: combatSnapshot
     });
   };
 
@@ -789,16 +1497,30 @@ export default function CautionModePage() {
               <div className="caution-char-grid">
                 {ownedCards.map(char => {
                   const isSelected = selectedCharacterId === char.id;
+                  const isTakenInRoom = takenRoomCharacters.includes(String(char.id).toLowerCase());
                   return (
                     <div
                       key={char.id}
                       className={`caution-char-card ${isSelected ? 'selected' : ''}`}
+                      style={{
+                        opacity: isTakenInRoom ? 0.45 : 1,
+                        cursor: isTakenInRoom ? 'not-allowed' : 'pointer'
+                      }}
                       onClick={() => {
+                        if (isTakenInRoom) {
+                          setSyncStatus(`${char.name} is already chosen in this room. Please choose another character.`);
+                          return;
+                        }
                         soundFX?.playMenuSelect?.();
                         setSelectedCharacterId(char.id);
                       }}
                     >
-                      <span className="caution-char-license-badge unlocked">VERIFIED</span>
+                      <span
+                        className={`caution-char-license-badge ${isTakenInRoom ? '' : 'unlocked'}`}
+                        style={isTakenInRoom ? { background: 'rgba(237, 30, 36, 0.25)', color: '#ff6b81', borderColor: '#ED1E24' } : undefined}
+                      >
+                        {isTakenInRoom ? '🔒 TAKEN' : 'VERIFIED'}
+                      </span>
                       <div
                         className="caution-char-avatar-wrap"
                         style={{
@@ -910,9 +1632,40 @@ export default function CautionModePage() {
                   </label>
                   <select
                     value={selectedCharacterId || ''}
-                    onChange={(e) => {
+                    onChange={async (e) => {
+                      const nextId = e.target.value;
+                      const isTakenByOther = roomPlayers.some(
+                        p => String(p.id) !== String(linkedRoomPlayerId) && String(p.characterId || '').toLowerCase() === String(nextId).toLowerCase()
+                      );
+                      if (isTakenByOther) return;
                       soundFX?.playMenuSelect?.();
-                      setSelectedCharacterId(e.target.value);
+                      setSelectedCharacterId(nextId);
+
+                      if (isJoined && connectedRoomCode && roomGameState && matchedPlayer) {
+                        const nextCharDef = CHARACTERS[nextId] || {};
+                        const lvl = matchedPlayer.level || 1;
+                        const lvlData = getCharacterLevelData(nextId, lvl);
+                        const isSetup = roomGameState.status === 'setup';
+                        const nextPlayers = roomPlayers.map(p => {
+                          if (String(p.id) !== String(matchedPlayer.id)) return p;
+                          return {
+                            ...p,
+                            characterId: nextId,
+                            startingHP: nextCharDef.baseHP || lvlData.hp || 100,
+                            hp: isSetup ? (nextCharDef.baseHP || lvlData.hp || 100) : Math.min(lvlData.hp, p.hp || lvlData.hp),
+                            maxHp: lvlData.hp,
+                            maxHP: lvlData.hp,
+                            reserveHp: lvlData.reserveHp,
+                            maxReserveHp: lvlData.reserveHp,
+                            reserveThreshold: lvlData.threshold,
+                            reserveUnlocked: lvlData.reserveUnlocked
+                          };
+                        });
+                        await commitRoomStateUpdate({
+                          ...roomGameState,
+                          players: nextPlayers
+                        });
+                      }
                     }}
                     style={{
                       width: '100%',
@@ -925,9 +1678,16 @@ export default function CautionModePage() {
                       fontWeight: '800'
                     }}
                   >
-                    {ownedCards.map(c => (
-                      <option key={c.id} value={c.id}>{c.name} ({c.baseHP} HP)</option>
-                    ))}
+                    {ownedCards.map(c => {
+                      const isTakenByOther = roomPlayers.some(
+                        p => String(p.id) !== String(linkedRoomPlayerId) && String(p.characterId || '').toLowerCase() === String(c.id).toLowerCase()
+                      );
+                      return (
+                        <option key={c.id} value={c.id} disabled={isTakenByOther}>
+                          {c.name} ({c.baseHP} HP){isTakenByOther ? ' — TAKEN' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}
@@ -1039,9 +1799,29 @@ export default function CautionModePage() {
                     <Shield size={18} color="#39ff14" />
                     <span style={{ fontWeight: '800', fontSize: '0.9rem', color: '#39ff14' }}>Shield</span>
                   </div>
-                  <span style={{ fontSize: '1.45rem', fontWeight: '900' }}>{liveShield}</span>
+                  <span style={{ fontSize: '1.45rem', fontWeight: '900' }}>{liveShieldDisplay}</span>
                 </div>
               </div>
+
+              {/* Persistent Action Cards & Fate Cards Bar (available anytime, matching Kontrola & Score Calculator) */}
+              {matchedPlayer && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <button
+                    className="caution-secondary-btn"
+                    onClick={() => setShowCardZoneModal(true)}
+                    style={{ borderColor: '#00f0ff', color: '#00f0ff', justifyContent: 'center' }}
+                  >
+                    <span>🃏 ACTION CARDS ({matchedPlayer.actionCardsHand?.length || 0})</span>
+                  </button>
+                  <button
+                    className="caution-secondary-btn"
+                    onClick={() => setIsFateCardModalOpen(true)}
+                    style={{ borderColor: '#a855f7', color: '#d8b4fe', justifyContent: 'center' }}
+                  >
+                    <span>✨ FATE CARDS ({matchedPlayer.fateCardsHand?.length || 0})</span>
+                  </button>
+                </div>
+              )}
 
               {/* YOUR TURN CONTROLS — Minimized Re-Open Banner */}
               {isMyTurn && isTurnModalMinimized && (
@@ -1069,7 +1849,7 @@ export default function CautionModePage() {
               )}
 
               {/* Score Calculator Turn Modal for Caution Mode Player on their turn */}
-              {isMyTurn && !isTurnModalMinimized && !activeDiceCombatData && !showCardActionModal && !showDiscardModal && (
+              {isMyTurn && !isTurnModalMinimized && !hasCautionPausedModal && !showCardActionModal && !showDiscardModal && (
                 <div style={{
                   position: 'fixed',
                   inset: 0,
@@ -1101,6 +1881,20 @@ export default function CautionModePage() {
                         ⚡ YOUR TURN — SCORE CALCULATOR
                       </span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '3px 10px',
+                          borderRadius: '999px',
+                          background: cautionSecondsLeft <= 10 ? 'rgba(237, 30, 36, 0.22)' : 'rgba(0, 240, 255, 0.14)',
+                          border: `1.5px solid ${cautionSecondsLeft <= 5 ? '#ff3b5c' : cautionSecondsLeft <= 10 ? '#FBC80D' : '#00f0ff'}`,
+                          color: cautionSecondsLeft <= 5 ? '#ff6b81' : cautionSecondsLeft <= 10 ? '#FBC80D' : '#00f0ff',
+                          fontWeight: '900',
+                          fontSize: cautionSecondsLeft <= 10 ? '0.96rem' : '0.8rem'
+                        }}>
+                          <Clock size={13} /> {cautionSecondsLeft}s
+                        </span>
                         {matchedPlayer?.turnActionCompleted && (
                           <span style={{ fontSize: '0.78rem', color: '#FBC80D', fontWeight: '800' }}>
                             Action Done · Click End Turn ➔
@@ -1143,8 +1937,8 @@ export default function CautionModePage() {
                         <div style={{ fontWeight: '900', color: '#FBC80D', fontSize: '1.05rem' }}>{liveET} ET</div>
                       </div>
                       <div>
-                        <div style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.65)' }}>SHIELD</div>
-                        <div style={{ fontWeight: '900', color: '#39ff14', fontSize: '1.05rem' }}>{liveShield}</div>
+                        <div style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.65)' }}>🛡️ SHIELD</div>
+                        <div style={{ fontWeight: '900', color: '#39ff14', fontSize: '1.05rem' }}>🛡️ {liveShieldDisplay}</div>
                       </div>
                       <div>
                         <div style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.65)' }}>LEVEL</div>
@@ -1221,7 +2015,7 @@ export default function CautionModePage() {
                       </div>
                     )}
 
-                    {/* 4-Button Combat Action Deck */}
+                    {/* Combat Action Deck (Select card first -> DiceRollerModal opens on attack) */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '8px' }}>
                       <button
                         className="caution-cta-btn"
@@ -1230,26 +2024,6 @@ export default function CautionModePage() {
                       >
                         <Swords size={15} />
                         <span>PLAY ACTION CARD</span>
-                      </button>
-
-                      <button
-                        className="caution-secondary-btn"
-                        disabled={Boolean(matchedPlayer?.turnActionCompleted) || !defaultCautionTarget}
-                        onClick={() => handleCautionInitiateCombat({
-                          attacker: matchedPlayer,
-                          defender: defaultCautionTarget,
-                          actionCard: { id: 'atk_basic', name: 'Attack', costET: 0 },
-                          characterMove: selectedChar?.moves?.[0] || { name: 'Basic Attack', baseAP: 25, type: 'flat' }
-                        })}
-                        style={{
-                          borderColor: '#ff4d6d',
-                          color: '#fff',
-                          background: 'linear-gradient(90deg, rgba(255,0,85,0.45), rgba(255,85,0,0.45))',
-                          opacity: (matchedPlayer?.turnActionCompleted || !defaultCautionTarget) ? 0.45 : 1
-                        }}
-                      >
-                        <Dices size={15} />
-                        <span>ROLL COMBAT DICE</span>
                       </button>
 
                       <button
@@ -1271,6 +2045,30 @@ export default function CautionModePage() {
                           <span>CLAIM +1 ET</span>
                         </button>
                       )}
+
+                      <button
+                        className="caution-secondary-btn"
+                        onClick={() => setShowReserveModal(true)}
+                        style={{
+                          borderColor: matchedPlayer?.reserveUnlocked ? '#10b981' : 'rgba(255,255,255,0.28)',
+                          color: matchedPlayer?.reserveUnlocked ? '#10b981' : '#e5e7eb'
+                        }}
+                        title={matchedPlayer?.reserveUnlocked ? `Reserve HP: ${matchedPlayer?.reserveHp || 0}` : 'Energy Reserve Locked (Scan QR to Release)'}
+                      >
+                        <span>
+                          {matchedPlayer?.reserveUnlocked
+                            ? `🔋 RESERVE (${matchedPlayer?.reserveHp || 0} HP)`
+                            : '🔒 RESERVE ENERGY'}
+                        </span>
+                      </button>
+
+                      <button
+                        className="caution-secondary-btn"
+                        onClick={() => setIsFateCardModalOpen(true)}
+                        style={{ borderColor: '#a855f7', color: '#d8b4fe' }}
+                      >
+                        <span>✨ FATE ({matchedPlayer?.fateCardsHand?.length || 0})</span>
+                      </button>
                     </div>
 
                     <button
@@ -1297,8 +2095,9 @@ export default function CautionModePage() {
                 const activeTurnIdx = typeof roomGameState?.activePlayerIndex === 'number'
                   ? roomGameState.activePlayerIndex
                   : -1;
-                const activeTurnId = roomGameState?.turn
-                  || (activeTurnIdx >= 0 && roomPlayers[activeTurnIdx] ? roomPlayers[activeTurnIdx].id : null);
+                const activeTurnId = (activeTurnIdx >= 0 && roomPlayers[activeTurnIdx])
+                  ? roomPlayers[activeTurnIdx].id
+                  : (roomGameState?.turn || null);
                 const activeTurnPlayer = roomPlayers.find(p => String(p.id) === String(activeTurnId)) || roomPlayers[0] || null;
                 const turnNum = roomGameState?.turnNumber;
                 const roundNum = roomGameState?.roundNumber;
@@ -1350,7 +2149,7 @@ export default function CautionModePage() {
                           {String(activeTurnPlayer.id) === String(linkedRoomPlayerId) ? ' (YOUR TURN!)' : ''}
                         </span>
                         <span style={{ fontSize: '0.74rem', color: '#cbd5e1', fontWeight: '700' }}>
-                          {activeTurnPlayer.hp ?? 0} HP
+                          {roomGameState?.status !== 'setup' ? `⏱️ ${cautionSecondsLeft}s · ` : ''}{activeTurnPlayer.hp ?? 0} HP
                         </span>
                       </div>
                     )}
@@ -1420,7 +2219,7 @@ export default function CautionModePage() {
                                     )}
                                   </div>
                                   <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
-                                    Turn #{idx + 1} · Lvl {p.level || 1} · ⚡ {p.energyTokens || 0} ET · 🛡️ {p.shield || 0}
+                                    Turn #{idx + 1} · Lvl {p.level || 1} · ⚡ {p.energyTokens || 0} ET · 🛡️ {(p.shield || 0) > 0 ? `${p.shield}/${p.maxShield || p.shield}` : '0'}
                                     {p.isDefeated ? ' · 💀 DEFEATED' : ''}
                                   </div>
                                 </div>
@@ -1501,6 +2300,48 @@ export default function CautionModePage() {
         )}
       </main>
 
+      {/* Large 10..1 Turn Countdown Number in Caution Mode (non-blocking) */}
+      {isJoined && roomGameState?.status !== 'setup' && !roomGameState?.winner && !hasCautionPausedModal && cautionSecondsLeft >= 1 && cautionSecondsLeft <= 10 && (
+        <div style={{
+          position: 'fixed',
+          top: '14%',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          pointerEvents: 'none',
+          zIndex: 99995,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '4px'
+        }}>
+          <div style={{
+            fontSize: '7rem',
+            lineHeight: 1,
+            fontWeight: '900',
+            fontFamily: 'Bebas Neue, Orbitron, sans-serif',
+            color: cautionSecondsLeft <= 5 ? '#ff3b5c' : '#FBC80D',
+            textShadow: cautionSecondsLeft <= 5
+              ? '0 0 35px rgba(255, 59, 92, 0.9), 0 6px 20px rgba(0,0,0,0.95)'
+              : '0 0 35px rgba(251, 200, 13, 0.85), 0 6px 20px rgba(0,0,0,0.95)',
+            animation: 'pulse 0.8s ease-in-out infinite'
+          }}>
+            {cautionSecondsLeft}
+          </div>
+          <div style={{
+            fontSize: '0.78rem',
+            fontWeight: '900',
+            letterSpacing: '2px',
+            color: '#fff',
+            background: 'rgba(0,0,0,0.65)',
+            padding: '3px 10px',
+            borderRadius: '999px',
+            border: '1px solid rgba(255,255,255,0.25)'
+          }}>
+            TURN TIMER
+          </div>
+        </div>
+      )}
+
       {showDiscardModal && matchedPlayer && (
         <div style={{
           position: 'fixed',
@@ -1576,14 +2417,179 @@ export default function CautionModePage() {
           onInitiateCombat={handleCautionInitiateCombat}
           onApplyInstantEffect={handleCautionApplyInstantEffect}
           onDiscardCard={handleCautionDiscardCard}
+          onOpenKontrol={(atk, targetId) => setActiveKontrolData({ attacker: atk, initialTargetId: targetId })}
+          onOpenBlitz={(atk) => setActiveBlitzData({ attacker: atk })}
+          onOpenRetreat={(atk, playedInstanceId) => setActiveRetreatData({ attacker: atk, playedInstanceId })}
+          onOpenXChange={(initiator, target, actionCard) => {
+            setXChangeModalData({
+              xChangeType: (actionCard?.name || '').toUpperCase().includes('FULL') ? 'FULL' : 'X1',
+              initiatorId: initiator.id,
+              defenderId: target.id,
+              attackerHand: (initiator.actionCardsHand || []).filter(c => c.instanceId !== actionCard?.instanceId),
+              defenderHand: target.actionCardsHand || [],
+              defenderName: target.name,
+              playedInstanceId: actionCard?.instanceId
+            });
+          }}
         />
       )}
 
-      {activeDiceCombatData && (
+      {activeKontrolData && (
+        <KontrolModal
+          attacker={activeKontrolData.attacker}
+          allPlayers={roomPlayers}
+          initialTargetId={activeKontrolData.initialTargetId}
+          onClose={() => setActiveKontrolData(null)}
+          onCompleteKontrol={handleCautionCompleteKontrol}
+        />
+      )}
+
+      {activeBlitzData && (
+        <BlitzModal
+          attacker={activeBlitzData.attacker}
+          allPlayers={roomPlayers}
+          onClose={() => setActiveBlitzData(null)}
+          onCompleteBlitz={handleCautionCompleteBlitz}
+        />
+      )}
+
+      {isCautionBurnPromptOpen && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          backgroundColor: 'rgba(4, 7, 20, 0.9)',
+          backdropFilter: 'blur(12px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 99990,
+          padding: '16px'
+        }}>
+          <div className="caution-panel" style={{
+            maxWidth: '460px',
+            width: '100%',
+            border: '2px solid #ff4d00',
+            borderRadius: '18px',
+            padding: '22px',
+            background: 'linear-gradient(145deg, #2a0d06 0%, #0a0b14 80%)',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px'
+          }}>
+            <div style={{ fontSize: '1.3rem', fontWeight: '900', color: '#ff6b35' }}>
+              🔥 FIRE FLAME BURN ACTIVE!
+            </div>
+            <div style={{ fontSize: '0.9rem', color: '#e2e8f0' }}>
+              Roll <strong>doubles</strong> on 2 dice to extinguish the flame, or suffer{' '}
+              <strong style={{ color: '#ff4d4d' }}>-{(matchedPlayer?.burnCount || 1) * 10} HP</strong>.
+            </div>
+            {cautionExtinguishResult ? (
+              <div style={{
+                padding: '12px',
+                borderRadius: '10px',
+                fontWeight: '900',
+                background: cautionExtinguishResult.success ? 'rgba(57,255,20,0.15)' : 'rgba(255,77,0,0.2)',
+                border: `1px solid ${cautionExtinguishResult.success ? '#39ff14' : '#ff4d00'}`,
+                color: cautionExtinguishResult.success ? '#39ff14' : '#ff884d'
+              }}>
+                🎲 Rolled [{cautionExtinguishResult.d1}, {cautionExtinguishResult.d2}] —{' '}
+                {cautionExtinguishResult.success
+                  ? '💧 DOUBLES! FLAME EXTINGUISHED!'
+                  : `🔥 NO DOUBLES! -${cautionExtinguishResult.damage} HP BURN DAMAGE`}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <button
+                  onClick={handleCautionRollExtinguishFire}
+                  className="caution-cta-btn"
+                  style={{ width: '100%', justifyContent: 'center', background: 'linear-gradient(90deg, #ff4d00, #ff8800)' }}
+                >
+                  🎲 ROLL 2 DICE TO EXTINGUISH
+                </button>
+                <button
+                  onClick={handleCautionSkipExtinguishFire}
+                  className="caution-secondary-btn"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  IGNORE (TAKE -{(matchedPlayer?.burnCount || 1) * 10} HP &amp; KEEP BURNING)
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(activeDiceCombatData || (isCautionDefenderInPending && !activeRetreatData)) && (
         <DiceRollerModal
-          combatData={activeDiceCombatData}
+          combatData={activeDiceCombatData || remotePendingCombat}
+          localRole={isCautionDefenderInPending && !activeDiceCombatData ? 'defender' : (remotePendingCombat ? 'attacker' : 'both')}
+          syncedCombat={remotePendingCombat}
+          onSyncCombatState={handleCautionSyncCombatState}
           onCombatComplete={handleCautionCombatComplete}
-          onClose={() => setActiveDiceCombatData(null)}
+          onClose={async () => {
+            setActiveDiceCombatData(null);
+            if (roomGameState?.pendingCombat) {
+              await commitRoomStateUpdate({ ...roomGameState, pendingCombat: null });
+            }
+          }}
+          onExecuteRetreat={handleCautionExecuteRetreatFromCombat}
+        />
+      )}
+
+      {activeRetreatData && (
+        <RetreatModal
+          player={activeRetreatData.attacker}
+          onClose={() => {
+            const pending = activeRetreatData?.pendingCombatData;
+            setActiveRetreatData(null);
+            if (pending) setActiveDiceCombatData(pending);
+          }}
+          onCompleteRetreat={handleCautionCompleteRetreat}
+        />
+      )}
+
+      {xChangeModalData && (
+        <XChangeModal
+          isOpen={Boolean(xChangeModalData)}
+          xChangeType={xChangeModalData.xChangeType || 'FULL'}
+          attackerHand={xChangeModalData.attackerHand || []}
+          defenderHand={xChangeModalData.defenderHand || []}
+          defenderName={xChangeModalData.defenderName || 'Opponent'}
+          onConfirm={handleCautionConfirmXChange}
+          onCancel={() => setXChangeModalData(null)}
+        />
+      )}
+
+      {showReserveModal && matchedPlayer && (
+        <ReserveEnergyModal
+          isOpen={showReserveModal}
+          onClose={() => setShowReserveModal(false)}
+          character={matchedPlayer}
+          isMyTurn={isMyTurn}
+          onConfirmRecovery={handleCautionRecoverReserve}
+          onReleaseReserve={handleCautionReleaseReserve}
+          onOpenQRScanner={() => setIsQRScannerOpen(true)}
+        />
+      )}
+
+      {showCardZoneModal && matchedPlayer && (
+        <CardZoneModal
+          player={matchedPlayer}
+          onClose={() => setShowCardZoneModal(false)}
+        />
+      )}
+
+      {isFateCardModalOpen && matchedPlayer && (
+        <FateCardModal
+          isOpen={isFateCardModalOpen}
+          onClose={() => setIsFateCardModalOpen(false)}
+          fateCards={matchedPlayer?.fateCardsHand || []}
+          allPlayers={roomPlayers}
+          currentPlayerId={matchedPlayer?.id}
+          isMyTurn={isMyTurn}
+          onPlayFateCard={handleCautionPlayFateCard}
+          onDrawFateCard={handleCautionDrawFateCard}
         />
       )}
 

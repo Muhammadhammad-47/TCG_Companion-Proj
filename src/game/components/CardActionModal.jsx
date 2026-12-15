@@ -18,7 +18,8 @@ export default function CardActionModal({
   onOpenRetreat,
   onShowLevelRequirement,
   onDiscardCard,
-  onOpenSecretAllianceInvite
+  onOpenSecretAllianceInvite,
+  onOpenXChange
 }) {
   const [selectedInstanceId, setSelectedInstanceId] = useState(
     activePlayer.actionCardsHand?.[0]?.instanceId || null
@@ -50,7 +51,16 @@ export default function CardActionModal({
     currentAction?.id === 'backstab' ||
     (currentAction?.name || '').toUpperCase().includes('BACK STAB')
   );
-  const isAttackPlay = isAttackAction || isZombie;
+  const currentActionUpper = (currentAction?.name || '').toUpperCase();
+  const isStandaloneElementalCard =
+    currentActionUpper.includes('LIGHTNING') ||
+    currentActionUpper.includes('FIRE FLAME') ||
+    currentActionUpper.includes('FIRE INFERNO') ||
+    currentActionUpper.includes('POISON') ||
+    currentActionUpper.includes('BACK STAB') ||
+    currentActionUpper.includes('VAMPIRE') ||
+    currentActionUpper.includes('DRAIN');
+  const isAttackPlay = (isAttackAction || isZombie) && !isStandaloneElementalCard;
   const totalETCost = isAttackPlay ? ((currentAction?.costET || 0) + (currentMove?.costET || 0)) : (currentAction?.costET || 0);
 
   const selectableTargets = allPlayers.filter(p => {
@@ -88,6 +98,7 @@ export default function CardActionModal({
 
   const handleActionClick = (card) => {
     soundFX.playCard();
+    setErrorMsg('');
     setSelectedInstanceId(card.instanceId);
 
     const isRetreat = card.id === 'retreat' || card.id === 'retreat_card' || (card.name || '').toUpperCase().includes('RETREAT');
@@ -96,9 +107,10 @@ export default function CardActionModal({
       return;
     }
     if (isRetreat) {
-      // RETREAT timing gate: Only available AFTER dice rolled (inCombat phase or later)
-      // For now, we allow retreat anytime. Phase gating will happen in RetreatModal
-      onOpenRetreat(activePlayer, card.instanceId);
+      if (onOpenRetreat) {
+        onOpenRetreat(activePlayer, card.instanceId);
+        onClose();
+      }
       return;
     }
   };
@@ -182,44 +194,21 @@ export default function CardActionModal({
 
     // Handle Attacks
     if (currentAction.category === 'Attack' || currentAction.type === 'ATTACK' || isZombie || currentAction.id === 'backstab' || (currentAction.name || '').toUpperCase().includes('BACK STAB')) {
-      // CHECK VITALITY LEVEL REQUIREMENTS (before initiating attack)
-      if (currentAction.name && currentAction.name.includes('VITALITY')) {
-        const currentLevel = activePlayer.level || 1;
-        let requiredLevel = 1;
-        let nextSteps = [];
-
-        if (currentAction.name.includes('V20')) {
-          requiredLevel = 2;
-          nextSteps = ['Use VITALITY GAIN V10 to reach Level 2'];
-        } else if (currentAction.name.includes('V30')) {
-          requiredLevel = 3;
-          nextSteps = ['Use VITALITY GAIN V10 to reach Level 2', 'Use VITALITY GAIN V20 to reach Level 3'];
-        } else if (currentAction.name.includes('V40')) {
-          requiredLevel = 4;
-          nextSteps = ['Use VITALITY GAIN V10 to reach Level 2', 'Use VITALITY GAIN V20 to reach Level 3', 'Use VITALITY GAIN V30 to reach Level 4'];
-        }
-
-        if (currentLevel < requiredLevel) {
-          if (onShowLevelRequirement) {
-            onShowLevelRequirement(currentAction.name, currentLevel, requiredLevel, nextSteps);
-          }
-          return;
-        }
-      }
-
       if (!targetPlayer) {
         setErrorMsg('Please pick a target opponent.');
         return;
       }
 
-      if (currentMove?.isWild && !selectedWildOption) {
+      if (!isStandaloneElementalCard && currentMove?.isWild && !selectedWildOption) {
         setErrorMsg('Please choose 1 technique for your Wild Card!');
         return;
       }
 
-      const resolvedMove = currentMove?.isWild
-        ? (allCharMoves.find(m => m.name === selectedWildOption) || currentMove)
-        : currentMove;
+      const resolvedMove = isStandaloneElementalCard
+        ? null
+        : (currentMove?.isWild
+            ? (allCharMoves.find(m => m.name === selectedWildOption) || currentMove)
+            : currentMove);
 
       setPlacementData({
         attacker: activePlayer,
@@ -386,6 +375,30 @@ export default function CardActionModal({
 
     // Handle Vitality Cards (V10, V20, V30, V40)
     if (currentAction.type === 'VITALITY') {
+      const currentLevel = activePlayer.level || 1;
+      const upperVitName = (currentAction.name || '').toUpperCase();
+      let requiredLevel = currentAction.minLevel || 1;
+      let nextSteps = [];
+
+      if (upperVitName.includes('V20')) {
+        requiredLevel = 2;
+        nextSteps = ['Use VITALITY GAIN V10 to reach Level 2'];
+      } else if (upperVitName.includes('V30')) {
+        requiredLevel = 3;
+        nextSteps = ['Use VITALITY GAIN V10 to reach Level 2', 'Use VITALITY GAIN V20 to reach Level 3'];
+      } else if (upperVitName.includes('V40')) {
+        requiredLevel = 4;
+        nextSteps = ['Use VITALITY GAIN V10 to reach Level 2', 'Use VITALITY GAIN V20 to reach Level 3', 'Use VITALITY GAIN V30 to reach Level 4'];
+      }
+
+      if (currentLevel < requiredLevel) {
+        setErrorMsg(`🔒 Note: ${currentAction.name} cannot be used until Level ${requiredLevel} (currently Level ${currentLevel}).`);
+        if (onShowLevelRequirement) {
+          onShowLevelRequirement(currentAction.name, currentLevel, requiredLevel, nextSteps);
+        }
+        return;
+      }
+
       onApplyInstantEffect({
         type: 'vitality',
         sourcePlayerId: activePlayer.id,
@@ -446,6 +459,31 @@ export default function CardActionModal({
         cardId: currentAction.id,
         playedInstanceId: currentAction.instanceId
       });
+      return;
+    }
+
+    // Handle X-CHANGE FULL / X-CHANGE X1 Card
+    const upperActionName = (currentAction.name || '').toUpperCase();
+    if (currentAction.id === 'xchange_full' || upperActionName.includes('X-CHANGE') || upperActionName.includes('XCHANGE')) {
+      if (!targetPlayer) {
+        setErrorMsg('Please pick a target opponent to exchange cards with.');
+        return;
+      }
+      if ((targetPlayer.actionCardsHand || []).length === 0) {
+        setErrorMsg(`${targetPlayer.name} has no Action Cards to exchange.`);
+        return;
+      }
+      const remainingAttackerCards = (activePlayer.actionCardsHand || []).filter(
+        c => !(c?.instanceId && currentAction?.instanceId ? c.instanceId === currentAction.instanceId : c === currentAction)
+      );
+      if (remainingAttackerCards.length === 0) {
+        setErrorMsg('You have no other Action Cards to exchange.');
+        return;
+      }
+      if (onOpenXChange) {
+        onOpenXChange(activePlayer, targetPlayer, currentAction);
+        onClose();
+      }
       return;
     }
   };
@@ -750,6 +788,19 @@ export default function CardActionModal({
                           }} title={card.desc}>
                             {card.desc}
                           </p>
+                          {card.type === 'VITALITY' && (card.minLevel || 1) > (activePlayer.level || 1) && (
+                            <div style={{
+                              fontSize: '0.7rem',
+                              fontWeight: 'bold',
+                              color: '#FBC80D',
+                              background: 'rgba(251, 200, 13, 0.12)',
+                              border: '1px solid rgba(251, 200, 13, 0.45)',
+                              borderRadius: '6px',
+                              padding: '4px 7px'
+                            }}>
+                              🔒 Note: Can&apos;t use until Level {card.minLevel}
+                            </div>
+                          )}
                         </div>
                         {/* BUG 8 FIX: DISCARD button inside the card tile */}
                         {onDiscardCard && (
@@ -825,8 +876,8 @@ export default function CardActionModal({
                   </div>
                 )}
 
-                {/* Character Move Selection (For Attacks) */}
-                {(isAttackPlay || currentAction?.category === 'Attack' || currentAction?.type === 'ATTACK' || isZombie) && currentAction?.type !== 'VITALITY' && (
+                {/* Character Move Selection (For Attacks that pair with Character Techniques) */}
+                {isAttackPlay && currentAction?.type !== 'VITALITY' && (
                   <div style={{ background: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '10px', padding: '12px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                       <div style={{ fontSize: '0.82rem', color: 'var(--neon-pink)', fontWeight: 'bold' }}>
@@ -1058,11 +1109,6 @@ export default function CardActionModal({
                       <button
                         type="button"
                         onClick={() => {
-                          const canUseSpecial = Boolean(activePlayer.isUnlocked || activePlayer.purchased || (activePlayer.characterCardMoves?.length > 10));
-                          if (!canUseSpecial) {
-                            setErrorMsg('🔒 No Saigo Blitz and Kontrol is only available through digital purchase or through QR Code system!');
-                            return;
-                          }
                           if ((activePlayer.kontrolUsesLeft ?? 2) <= 0) {
                             setErrorMsg('Kontrol limit reached (Max 2/match).');
                             return;
@@ -1098,11 +1144,6 @@ export default function CardActionModal({
                       <button
                         type="button"
                         onClick={() => {
-                          const canUseSpecial = Boolean(activePlayer.isUnlocked || activePlayer.purchased || (activePlayer.characterCardMoves?.length > 10));
-                          if (!canUseSpecial) {
-                            setErrorMsg('🔒 No Saigo Blitz and Kontrol is only available through digital purchase or through QR Code system!');
-                            return;
-                          }
                           if ((activePlayer.blitzUsesLeft ?? 2) <= 0) {
                             setErrorMsg('Saigo No Blitz limit reached (Max 2/match).');
                             return;

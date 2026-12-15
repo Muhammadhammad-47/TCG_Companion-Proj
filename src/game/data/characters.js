@@ -23,7 +23,7 @@ export const CHARACTERS = {
     reserveUnlocked: false,
     mindStrength: 4,
     defaultDP: 15, // Innate defense reduction if roll >= 6
-    retreatTarget: 4,
+    retreatTarget: 3,
     element: 'Fire',
     weakness: { 
       type: 'Magic & Poison', 
@@ -327,7 +327,7 @@ export const CHARACTERS = {
     mindStrength: 3,
     mindDefBonus: 1, // Magical creature +1 to mind defense
     defaultDP: 10,
-    retreatTarget: 4,
+    retreatTarget: 1,
     element: 'Magic',
     weakness: { 
       type: 'Poison', 
@@ -527,7 +527,7 @@ export const CHARACTERS = {
     mindStrength: 2,
     mindDefBonus: 1, // Magical creature +1
     defaultDP: 10,
-    retreatTarget: 4,
+    retreatTarget: 1,
     element: 'Magic',
     weakness: { 
       type: 'Magic & Poison', 
