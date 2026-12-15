@@ -2598,6 +2598,7 @@ export default function CautionModePage() {
           onOpenKontrol={(atk, targetId) => setActiveKontrolData({ attacker: atk, initialTargetId: targetId })}
           onOpenBlitz={(atk) => setActiveBlitzData({ attacker: atk })}
           onOpenRetreat={(atk, playedInstanceId) => setActiveRetreatData({ attacker: atk, playedInstanceId })}
+          onRequestScanQR={() => setIsQRScannerOpen(true)}
           onOpenXChange={(initiator, target, actionCard) => {
             setXChangeModalData({
               xChangeType: (actionCard?.name || '').toUpperCase().includes('FULL') ? 'FULL' : 'X1',
