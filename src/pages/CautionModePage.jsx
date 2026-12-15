@@ -92,6 +92,7 @@ export default function CautionModePage() {
   const [xChangeModalData, setXChangeModalData] = useState(null);
   const [activeRetreatData, setActiveRetreatData] = useState(null);
   const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
+  const [fateCardJustDrawn, setFateCardJustDrawn] = useState(false);
   const [showCardZoneModal, setShowCardZoneModal] = useState(false);
   const [preselectedActionCardId, setPreselectedActionCardId] = useState(null);
   const [cautionBurnResolvedTurnKey, setCautionBurnResolvedTurnKey] = useState(null);
@@ -1162,9 +1163,21 @@ export default function CautionModePage() {
     });
     await commitRoomStateUpdate(nextState);
 
+    console.log('[Caution] Combat completed:', {
+      attacker: attacker?.name,
+      defender: defender?.name,
+      card: actionCard?.name || characterMove?.name,
+      damage,
+      atkDoubles: Boolean(result?.atkDoubles),
+      defDoubles: Boolean(result?.defDoubles),
+      isMiss: Boolean(result?.isMiss)
+    });
+
     const localRolledDoubles = (result?.atkDoubles && String(attacker.id) === String(matchedPlayer.id))
       || (result?.defDoubles && defender && String(defender.id) === String(matchedPlayer.id));
     if (localRolledDoubles) {
+      console.log('[Caution][Fate Card] Local player rolled doubles — opening FateCardModal for', matchedPlayer?.name);
+      setFateCardJustDrawn(true);
       setIsFateCardModalOpen(true);
     }
   };
@@ -2762,12 +2775,18 @@ export default function CautionModePage() {
       {isFateCardModalOpen && matchedPlayer && (
         <FateCardModal
           isOpen={isFateCardModalOpen}
-          onClose={() => setIsFateCardModalOpen(false)}
+          onClose={() => {
+            setIsFateCardModalOpen(false);
+            setFateCardJustDrawn(false);
+          }}
           fateCards={matchedPlayer?.fateCardsHand || []}
           allPlayers={roomPlayers}
           currentPlayerId={matchedPlayer?.id}
-          isMyTurn={isMyTurn}
-          onPlayFateCard={handleCautionPlayFateCard}
+          isMyTurn={isMyTurn || fateCardJustDrawn}
+          onPlayFateCard={(...args) => {
+            setFateCardJustDrawn(false);
+            return handleCautionPlayFateCard(...args);
+          }}
           onDrawFateCard={handleCautionDrawFateCard}
         />
       )}

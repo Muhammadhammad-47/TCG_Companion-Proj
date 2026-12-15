@@ -177,6 +177,7 @@ export default function BattleArena({
   const [activeRetreatData, setActiveRetreatData] = useState(null);
   const [isReserveModalOpen, setIsReserveModalOpen] = useState(false);
   const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
+  const [fateModalPlayerId, setFateModalPlayerId] = useState(null);
   const [isReserveQRScannerOpen, setIsReserveQRScannerOpen] = useState(false);
   const [isCharCardsQRScannerOpen, setIsCharCardsQRScannerOpen] = useState(false);
 
@@ -1443,7 +1444,23 @@ export default function BattleArena({
       return { ...nextState, turnStartedAt: Date.now() };
     });
 
-    if ((result?.atkDoubles && !attacker?.isCautionMode) || (result?.defDoubles && !defender?.isCautionMode)) {
+    console.log('[ScoreCalc] Combat completed:', {
+      attacker: attacker?.name,
+      defender: defender?.name,
+      card: actionCard?.name || characterMove?.name,
+      damage,
+      atkDoubles: Boolean(result?.atkDoubles),
+      defDoubles: Boolean(result?.defDoubles),
+      isMiss: Boolean(result?.isMiss)
+    });
+
+    if (result?.atkDoubles && !attacker?.isCautionMode) {
+      console.log('[ScoreCalc][Fate Card] Attacker rolled doubles — opening FateCardModal for', attacker?.name);
+      setFateModalPlayerId(attacker.id);
+      setIsFateCardModalOpen(true);
+    } else if (result?.defDoubles && !defender?.isCautionMode) {
+      console.log('[ScoreCalc][Fate Card] Defender rolled doubles — opening FateCardModal for', defender?.name);
+      setFateModalPlayerId(defender.id);
       setIsFateCardModalOpen(true);
     }
   };
@@ -1973,16 +1990,19 @@ export default function BattleArena({
 
   const handlePlayFateCard = ({ card, targetId, rollData }) => {
     pushStateSnapshot();
-    const { players: nextPlayers, effectLog } = resolveFateCardEffect(players, activePlayer.id, { card, targetId, rollData });
+    const fateActor = players.find(p => String(p.id) === String(fateModalPlayerId)) || activePlayer;
+    const { players: nextPlayers, effectLog } = resolveFateCardEffect(players, fateActor.id, { card, targetId, rollData });
+    console.log('[ScoreCalc][Fate Card] Played Fate Card:', { actor: fateActor.name, card: card?.title, cardNumber: card?.cardNumber, targetId, effectLog });
     const newLog = {
       turn: turnNum,
-      actor: activePlayer.name,
+      actor: fateActor.name,
       action: effectLog,
       type: 'fate',
       amount: `#${card.cardNumber}`
     };
     soundFX.playEnergy();
     setIsFateCardModalOpen(false);
+    setFateModalPlayerId(null);
     setGameState(prev => ({
       ...prev,
       players: nextPlayers,
@@ -3770,16 +3790,24 @@ export default function BattleArena({
         />
 
         {/* Fate / Chance Card Modal */}
-        <FateCardModal
-          isOpen={isFateCardModalOpen}
-          onClose={() => setIsFateCardModalOpen(false)}
-          fateCards={activePlayer?.fateCardsHand || []}
-          allPlayers={players}
-          currentPlayerId={activePlayer?.id}
-          isMyTurn={!isCautionPlayersTurn}
-          onPlayFateCard={handlePlayFateCard}
-          onDrawFateCard={() => handleDrawFateCard(activePlayer?.id)}
-        />
+        {(() => {
+          const fateTargetPlayer = players.find(p => String(p.id) === String(fateModalPlayerId)) || activePlayer;
+          return (
+            <FateCardModal
+              isOpen={isFateCardModalOpen}
+              onClose={() => {
+                setIsFateCardModalOpen(false);
+                setFateModalPlayerId(null);
+              }}
+              fateCards={fateTargetPlayer?.fateCardsHand || []}
+              allPlayers={players}
+              currentPlayerId={fateTargetPlayer?.id}
+              isMyTurn={Boolean(fateModalPlayerId) || !isCautionPlayersTurn}
+              onPlayFateCard={handlePlayFateCard}
+              onDrawFateCard={() => handleDrawFateCard(fateTargetPlayer?.id)}
+            />
+          );
+        })()}
 
         {/* Reserve Energy Release QR Code Scanner */}
         <QRScannerModal

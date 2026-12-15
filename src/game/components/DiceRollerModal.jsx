@@ -91,6 +91,7 @@ export default function DiceRollerModal({
   const handleRollAttacker = () => {
     if (!canControlAttacker || isRolling || hasAttackerRolled) return;
     const finalAtk = [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1];
+    console.log('[DiceRoller] Attacker rolled:', { attacker: attacker?.name, rolls: finalAtk, total: finalAtk[0] + finalAtk[1], isDouble: finalAtk[0] === finalAtk[1] });
     setClashAtkDice(finalAtk);
     setRollingSide('attacker');
     setIsRolling(true);
@@ -105,6 +106,7 @@ export default function DiceRollerModal({
     // "The Retreat button disappears on the Defender’s side once the Defender has rolled the dice."
     setHasDefenderRolled(true);
     const finalDef = [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1];
+    console.log('[DiceRoller] Defender rolled:', { defender: defender?.name, rolls: finalDef, total: finalDef[0] + finalDef[1], isDouble: finalDef[0] === finalDef[1] });
     setClashDefDice(finalDef);
     setRollingSide('defender');
     setIsRolling(true);
@@ -160,6 +162,9 @@ export default function DiceRollerModal({
         ? 'both'
         : (atkHasDoubles ? 'attacker' : (defHasDoubles ? 'defender' : false));
 
+      if (atkHasDoubles || defHasDoubles) {
+        console.log('[DiceRoller][Fate Card] Doubles detected:', { atkHasDoubles, defHasDoubles, clashAtkDice, clashDefDice });
+      }
       setDoublesAlert(nextDoubles);
 
       // Stop at a summary phase so users can see the clash outcome
