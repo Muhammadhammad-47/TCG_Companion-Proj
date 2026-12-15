@@ -2803,9 +2803,9 @@ export default function KontrolaArena() {
         const rIdx = findSafeCardIndex(pHand, 'RETREAT') !== -1
           ? findSafeCardIndex(pHand, 'RETREAT')
           : pHand.findIndex(c => getSafeCardName(c).includes('RETREAT'));
+        let deck = [...(currentState.deck || [])];
         if (rIdx !== -1) {
           pHand.splice(rIdx, 1);
-          let deck = [...(currentState.deck || [])];
           if (deck.length > 0) {
             pHand.push(deck.shift());
           }
@@ -2822,6 +2822,7 @@ export default function KontrolaArena() {
             : `💨 ${char?.name || 'Player'} attempted RETREAT${rollNote} and FAILED! Must stay and fight.`;
           const nextState = {
             ...currentState,
+            deck,
             hands: {
               ...(state.hands || {}),
               [retreatingPlayerId]: pHand
@@ -2859,6 +2860,7 @@ export default function KontrolaArena() {
           ...currentState,
           turn: nextTurnPlayerId,
           pendingAttackX2For: null,
+          deck,
           hands: {
             ...(state.hands || {}),
             [retreatingPlayerId]: pHand
@@ -4946,6 +4948,10 @@ export default function KontrolaArena() {
       const isRetreatCard = cardName === 'RETREAT' || cardName.includes('RETREAT');
 
       if (isRetreatCard) {
+        if (myCharacter?.retreatedThisTurn) {
+          showNotice('Already retreated this turn.', 'warning');
+          return;
+        }
         setActiveRetreatData({
           player: myCharacter,
           mode: 'hand',
@@ -9005,15 +9011,6 @@ export default function KontrolaArena() {
             />
           )}
 
-          {/* Interactive Retreat 1-Die Roll Modal */}
-          {activeRetreatData && activeRetreatData.player && (
-            <RetreatModal
-              player={activeRetreatData.player}
-              onClose={() => setActiveRetreatData(null)}
-              onCompleteRetreat={handleCompleteKontrolaRetreat}
-            />
-          )}
-
           {/* Interactive X-CHANGE Modal */}
           {xChangeModalData && (
             <XChangeModal
@@ -9965,7 +9962,7 @@ export default function KontrolaArena() {
           )}
 
           {/* SYNCHRONIZED AUTHENTIC PIP DICE COMBAT CLASH MODAL */}
-          {activeCombat && !activeRetreatData && (
+          {activeCombat && (
             <KontrolaDiceRoller
               combatData={{
                 ...activeCombat,
@@ -9998,6 +9995,15 @@ export default function KontrolaArena() {
 
         </div>
       </DynamicScaleWrapper>
+
+      {/* Interactive Retreat 1-Die Roll Modal (outside DynamicScaleWrapper for top-level z-index) */}
+      {activeRetreatData && activeRetreatData.player && (
+        <RetreatModal
+          player={activeRetreatData.player}
+          onClose={() => setActiveRetreatData(null)}
+          onCompleteRetreat={handleCompleteKontrolaRetreat}
+        />
+      )}
 
       {/* Floating Music Player Widget (Positioned outside DynamicScaleWrapper for 1:1 true viewport tracking) */}
       {musicTracks.length > 0 && (
