@@ -3229,16 +3229,14 @@ export default function KontrolaArena() {
 
       if (payload.actionType === 'DRAW_FATE_CARD') {
         const { actorId, reason } = payload;
-        const nextState = { ...currentState };
-        if (!nextState.fateDeck || nextState.fateDeck.length === 0) {
-          nextState.fateDeck = generateFateDeck();
-        }
-        const drawnCard = nextState.fateDeck.shift();
-        nextState.fateHands = nextState.fateHands || {};
-        if (!nextState.fateHands[actorId]) nextState.fateHands[actorId] = [];
-        nextState.fateHands[actorId].push(drawnCard);
+        const nextFateDeck = (state.fateDeck && state.fateDeck.length > 0)
+          ? [...state.fateDeck]
+          : generateFateDeck();
+        const drawnCard = nextFateDeck.shift();
+        const nextFateHands = { ...(state.fateHands || {}) };
+        nextFateHands[actorId] = [...(nextFateHands[actorId] || []), drawnCard];
 
-        const actorName = nextState.playerNames?.[actorId] || nextState.characterStates?.[actorId]?.name || actorId;
+        const actorName = state.playerNames?.[actorId] || state.characterStates?.[actorId]?.name || actorId;
         const reasonText = reason === 'doubles' ? 'rolled COMBAT DOUBLES and claimed' : 'drew';
         const pendingFateEntry = {
           playerId: actorId,
@@ -3247,15 +3245,18 @@ export default function KontrolaArena() {
           reason: reason || 'doubles',
           timestamp: Date.now()
         };
-        if (nextState.pendingFateCard && nextState.pendingFateCard.playerId !== actorId) {
-          nextState.pendingFateQueue = [...(nextState.pendingFateQueue || []), pendingFateEntry];
-        } else {
-          nextState.pendingFateCard = pendingFateEntry;
-        }
-        nextState.logs = [
-          `🌟 [FATE CARD] ${actorName} ${reasonText} #${drawnCard.cardNumber} (${drawnCard.title})!`,
-          ...(nextState.logs || [])
-        ];
+        const nextState = {
+          ...state,
+          fateDeck: nextFateDeck,
+          fateHands: nextFateHands,
+          ...(state.pendingFateCard && state.pendingFateCard.playerId !== actorId
+            ? { pendingFateQueue: [...(state.pendingFateQueue || []), pendingFateEntry] }
+            : { pendingFateCard: pendingFateEntry }),
+          logs: [
+            `🌟 [FATE CARD] ${actorName} ${reasonText} #${drawnCard.cardNumber} (${drawnCard.title})!`,
+            ...(state.logs || [])
+          ]
+        };
         pendingStateRef.current = nextState;
         gameStateRef.current = nextState;
         broadcastState(matchIdRef.current, nextState);

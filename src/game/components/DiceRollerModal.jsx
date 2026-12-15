@@ -65,6 +65,8 @@ export default function DiceRollerModal({
   const pendingResultRef = React.useRef(null);
 
   const [doublesAlert, setDoublesAlert] = useState(syncedCombat?.doublesAlert ?? false);
+  const [atkEverRolledDoubles, setAtkEverRolledDoubles] = useState(Boolean(syncedCombat?.atkEverRolledDoubles));
+  const [defEverRolledDoubles, setDefEverRolledDoubles] = useState(Boolean(syncedCombat?.defEverRolledDoubles));
 
   const emitSync = (patch) => {
     if (onSyncCombatState) {
@@ -81,6 +83,8 @@ export default function DiceRollerModal({
     if (Array.isArray(syncedCombat.clashDefDice)) setClashDefDice(syncedCombat.clashDefDice);
     if (syncedCombat.multDie !== undefined) setMultDie(syncedCombat.multDie);
     if (syncedCombat.doublesAlert !== undefined) setDoublesAlert(syncedCombat.doublesAlert);
+    if (syncedCombat.atkEverRolledDoubles) setAtkEverRolledDoubles(true);
+    if (syncedCombat.defEverRolledDoubles) setDefEverRolledDoubles(true);
     if (syncedCombat.result !== undefined) setResult(syncedCombat.result);
   }, [syncedCombat?.updatedAt, isRolling]);
 
@@ -148,6 +152,10 @@ export default function DiceRollerModal({
 
       const atkHasDoubles = clashAtkDice[0] === clashAtkDice[1];
       const defHasDoubles = clashDefDice[0] === clashDefDice[1];
+      const nextAtkEver = atkEverRolledDoubles || atkHasDoubles;
+      const nextDefEver = defEverRolledDoubles || defHasDoubles;
+      if (atkHasDoubles) setAtkEverRolledDoubles(true);
+      if (defHasDoubles) setDefEverRolledDoubles(true);
       const nextDoubles = (atkHasDoubles && defHasDoubles)
         ? 'both'
         : (atkHasDoubles ? 'attacker' : (defHasDoubles ? 'defender' : false));
@@ -162,6 +170,8 @@ export default function DiceRollerModal({
         clashAtkDice,
         clashDefDice,
         doublesAlert: nextDoubles,
+        atkEverRolledDoubles: nextAtkEver,
+        defEverRolledDoubles: nextDefEver,
         phase: 'clash_summary'
       });
       
@@ -180,8 +190,8 @@ export default function DiceRollerModal({
       combatData,
       result: {
         ...result,
-        atkDoubles: clashAtkDice[0] === clashAtkDice[1],
-        defDoubles: clashDefDice[0] === clashDefDice[1]
+        atkDoubles: atkEverRolledDoubles || (clashAtkDice[0] === clashAtkDice[1]),
+        defDoubles: defEverRolledDoubles || (clashDefDice[0] === clashDefDice[1])
       }
     });
   };

@@ -1442,6 +1442,10 @@ export default function BattleArena({
       const nextState = advanceTurn(baseNext);
       return { ...nextState, turnStartedAt: Date.now() };
     });
+
+    if ((result?.atkDoubles && !attacker?.isCautionMode) || (result?.defDoubles && !defender?.isCautionMode)) {
+      setIsFateCardModalOpen(true);
+    }
   };
 
   // Instant card effect (Heal, Shield, Antidote, Poison, Amplify, VITALITY)

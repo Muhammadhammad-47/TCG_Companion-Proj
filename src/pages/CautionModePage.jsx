@@ -1161,6 +1161,12 @@ export default function CautionModePage() {
       history: [newLog, ...(roomGameState?.history || [])]
     });
     await commitRoomStateUpdate(nextState);
+
+    const localRolledDoubles = (result?.atkDoubles && String(attacker.id) === String(matchedPlayer.id))
+      || (result?.defDoubles && defender && String(defender.id) === String(matchedPlayer.id));
+    if (localRolledDoubles) {
+      setIsFateCardModalOpen(true);
+    }
   };
 
   const handleCautionCompleteKontrol = async ({ attackerId, targetId, success, chosenOption, stolenCardId, forcedTargetId }) => {
