@@ -38,6 +38,7 @@ import CrystalSplitModal from '../components/CrystalSplitModal';
 import CrystalDiceRoller from '../components/CrystalDiceRoller';
 import ReconnectModal from '../components/ReconnectModal';
 import XChangeModal from '../components/XChangeModal';
+import RetreatModal from '../components/RetreatModal';
 import SoulAllianceTradeModal from '../components/SoulAllianceTradeModal';
 import { createGameRoom, updateGameRoom, fetchGameRoom } from '../../services/roomService';
 import { tournamentService } from '../../services/tournamentService';
@@ -469,6 +470,7 @@ export default function KontrolaArena() {
 
   // Interactive Card & Combat Modals
   const [xChangeModalData, setXChangeModalData] = useState(null); // { xChangeType, attackerHand, defenderHand, defenderName, targetId, actorId }
+  const [activeRetreatData, setActiveRetreatData] = useState(null); // { player, mode: 'hand'|'combat', role, actionCard, combatSnapshot }
   const [soulAllianceTradeData, setSoulAllianceTradeData] = useState(null); // { allyId, allyName }
   const [pendingRevivePrompt, setPendingRevivePrompt] = useState(null); // { playerId, playerName, maxHp }
   // Mechanics of Exiles & The Empire Era States (Nov 21, 2026)
@@ -2794,7 +2796,8 @@ export default function KontrolaArena() {
       }
 
       if (payload.actionType === 'EXECUTE_RETREAT') {
-        const { retreatingPlayerId, role, reason } = payload;
+        const { retreatingPlayerId, role, success, dieRoll, targetRoll } = payload;
+        const retreatSucceeded = success !== false;
         const char = currentState.characterStates?.[retreatingPlayerId];
         const pHand = [...(currentState.hands?.[retreatingPlayerId] || [])];
         const rIdx = findSafeCardIndex(pHand, 'RETREAT') !== -1
@@ -2809,6 +2812,26 @@ export default function KontrolaArena() {
         }
         while (pHand.length > 10) pHand.pop();
 
+        const rollNote = typeof dieRoll === 'number'
+          ? ` (Rolled ${dieRoll}, needed ${targetRoll || 1}+)`
+          : '';
+
+        if (!retreatSucceeded) {
+          const failLogMsg = role === 'hand'
+            ? `💨 ${char?.name || 'Player'} attempted RETREAT${rollNote} and FAILED!`
+            : `💨 ${char?.name || 'Player'} attempted RETREAT${rollNote} and FAILED! Must stay and fight.`;
+          const nextState = {
+            ...currentState,
+            hands: {
+              ...(state.hands || {}),
+              [retreatingPlayerId]: pHand
+            },
+            logs: [failLogMsg, ...(currentState.logs || [])]
+          };
+          broadcastState(matchIdRef.current, nextState);
+          return nextState;
+        }
+
         const livingPlayers = (state.players || []).filter(pId => !currentState.characterStates?.[pId]?.isDefeated);
         const currentIdx = livingPlayers.indexOf(currentState.turn);
         const safeIdx = currentIdx >= 0 ? currentIdx : 0;
@@ -2816,9 +2839,11 @@ export default function KontrolaArena() {
         const nextIdx = livingPlayers.length > 0 ? (safeIdx + step + livingPlayers.length) % livingPlayers.length : 0;
         let nextTurnPlayerId = livingPlayers[nextIdx] || livingPlayers[0];
 
-        const logMsg = role === 'attacker'
-          ? `💨 ${char?.name || 'Attacker'} used RETREAT to disengage from combat! Any Attack X2 is forfeited and turn ended.`
-          : `💨 ${char?.name || 'Defender'} used RETREAT to disengage from battle and safely escapes (loses next turn)!`;
+        const logMsg = role === 'hand'
+          ? `💨 ${char?.name || 'Player'} used RETREAT${rollNote} and ESCAPED! Turn ended.`
+          : role === 'attacker'
+            ? `💨 ${char?.name || 'Attacker'} used RETREAT${rollNote} to disengage from combat! Any Attack X2 is forfeited and turn ended.`
+            : `💨 ${char?.name || 'Defender'} used RETREAT${rollNote} to disengage from battle and safely escapes (loses next turn)!`;
 
         const updatedCharStates = { ...currentState.characterStates };
         if (updatedCharStates[retreatingPlayerId]) {
@@ -4918,6 +4943,20 @@ export default function KontrolaArena() {
       const isLightning = cardName.includes('LIGHTNING');
       const isFire = cardName.includes('FIRE');
       const isMisdirect = cardName.includes('MISDIRECT');
+      const isRetreatCard = cardName === 'RETREAT' || cardName.includes('RETREAT');
+
+      if (isRetreatCard) {
+        setActiveRetreatData({
+          player: myCharacter,
+          mode: 'hand',
+          role: 'hand',
+          actionCard: selectedActionCard
+        });
+        setSelectedActionCard(null);
+        setSelectedCharacterAttack(null);
+        setSelectedTargetId(null);
+        return;
+      }
 
       console.log('[playTurn] Card type analysis:', {
         cardName,
@@ -5215,25 +5254,47 @@ export default function KontrolaArena() {
     }
   };
 
-  // Disengage from combat using RETREAT card (Attacker after rolling, Defender after attacker rolls)
+  // Disengage from combat using RETREAT card (requires 1-die Retreat roll check)
   const handleExecuteRetreat = async (role = 'attacker') => {
     playClick();
+    setActiveRetreatData({
+      player: myCharacter,
+      mode: 'combat',
+      role,
+      combatSnapshot: activeCombat
+    });
+  };
+
+  const handleCompleteKontrolaRetreat = async ({ success, dieRoll, targetRoll }) => {
+    const retreatSnapshot = activeRetreatData;
+    setActiveRetreatData(null);
+    if (!retreatSnapshot) return;
+
+    const activeMatchId = matchIdRef.current || matchId;
+    const role = retreatSnapshot.role || (retreatSnapshot.mode === 'hand' ? 'hand' : 'attacker');
     const payload = {
       actionType: 'EXECUTE_RETREAT',
       retreatingPlayerId: playerId,
-      role
+      role,
+      success,
+      dieRoll,
+      targetRoll
     };
-    await broadcastUIEvent(matchId, 'dice_screen_close', {
-      resolved: false,
-      combatData: activeCombat,
-      retreat: true
-    });
-    setActiveCombat(null);
-    setIsDiceRollingSync(false);
+
+    if (retreatSnapshot.mode === 'combat' && success) {
+      await broadcastUIEvent(activeMatchId, 'dice_screen_close', {
+        resolved: false,
+        combatData: retreatSnapshot.combatSnapshot || activeCombat,
+        retreat: true
+      });
+      setActiveCombat(null);
+      setIsDiceRollingSync(false);
+    }
+
     if (isHost) {
       enqueueHostAction(payload);
     } else {
-      takeTurn(matchId, { type: 'PLAYER_ACTION', payload });
+      takeTurn(activeMatchId, { type: 'PLAYER_ACTION', payload });
     }
   };
 
@@ -8944,6 +9005,15 @@ export default function KontrolaArena() {
             />
           )}
 
+          {/* Interactive Retreat 1-Die Roll Modal */}
+          {activeRetreatData && activeRetreatData.player && (
+            <RetreatModal
+              player={activeRetreatData.player}
+              onClose={() => setActiveRetreatData(null)}
+              onCompleteRetreat={handleCompleteKontrolaRetreat}
+            />
+          )}
+
           {/* Interactive X-CHANGE Modal */}
           {xChangeModalData && (
             <XChangeModal
@@ -9895,7 +9965,7 @@ export default function KontrolaArena() {
           )}
 
           {/* SYNCHRONIZED AUTHENTIC PIP DICE COMBAT CLASH MODAL */}
-          {activeCombat && (
+          {activeCombat && !activeRetreatData && (
             <KontrolaDiceRoller
               combatData={{
                 ...activeCombat,

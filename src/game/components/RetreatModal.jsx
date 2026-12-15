@@ -4,9 +4,9 @@ import { soundFX } from '../utils/audio';
 import { Wind, X, Dices, Check } from 'lucide-react';
 
 export default function RetreatModal({ player, onClose, onCompleteRetreat }) {
-  const char = CHARACTERS[player.characterId] || CHARACTERS.chynaman;
-  const baseTargetRoll = player.isZombie ? 5 : (char.retreatTarget || 3);
-  const targetRoll = Math.max(1, baseTargetRoll - (player.retreatTargetBonus || 0));
+  const char = CHARACTERS[player?.characterId] || CHARACTERS[player?.id] || CHARACTERS.chynaman;
+  const baseTargetRoll = player?.isZombie ? 5 : (player?.retreatTarget ?? char?.retreatTarget ?? player?.retreatSpeed ?? 3);
+  const targetRoll = Math.max(1, baseTargetRoll - (player?.retreatTargetBonus || 0));
 
   const [isRolling, setIsRolling] = useState(false);
   const [dieRoll, setDieRoll] = useState(1);
@@ -42,8 +42,10 @@ export default function RetreatModal({ player, onClose, onCompleteRetreat }) {
 
   const handleConfirm = () => {
     onCompleteRetreat({
-      playerId: player.id,
-      success
+      playerId: player?.id,
+      success,
+      dieRoll,
+      targetRoll
     });
   };
 
