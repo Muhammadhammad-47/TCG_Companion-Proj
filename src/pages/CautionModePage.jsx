@@ -38,7 +38,8 @@ import {
 } from '../services/roomService';
 import { matchConsoleLogService } from '../services/matchConsoleLogService';
 import { advanceTurn, drawRandomCards, checkZombieStatus, resolveFateCardEffect } from '../game/utils/gameEngine';
-import { generateFateDeck } from '../game/data/fateCards';
+import { generateFateDeck, getFateCardImageUrl } from '../game/data/fateCards';
+import { getCardGraphicUrl } from '../game/kontrola/kontrolaAssets';
 import FateCardModal from '../game/components/FateCardModal';
 import CardZoneModal from '../game/components/CardZoneModal';
 import CardActionModal from '../game/components/CardActionModal';
@@ -92,6 +93,7 @@ export default function CautionModePage() {
   const [activeRetreatData, setActiveRetreatData] = useState(null);
   const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
   const [showCardZoneModal, setShowCardZoneModal] = useState(false);
+  const [preselectedActionCardId, setPreselectedActionCardId] = useState(null);
   const [cautionBurnResolvedTurnKey, setCautionBurnResolvedTurnKey] = useState(null);
   const [cautionExtinguishResult, setCautionExtinguishResult] = useState(null);
   const [turnError, setTurnError] = useState(null);
@@ -1003,12 +1005,17 @@ export default function CautionModePage() {
       amount: amtText
     };
 
-    await commitRoomStateUpdate({
+    const safeIdx = (typeof roomGameState.activePlayerIndex === 'number' && roomPlayers[roomGameState.activePlayerIndex])
+      ? roomGameState.activePlayerIndex
+      : Math.max(0, roomPlayers.findIndex(p => String(p.id) === String(linkedRoomPlayerId)));
+    const nextState = advanceTurn({
       ...roomGameState,
+      activePlayerIndex: safeIdx,
       players: updatedPlayers,
       pendingCombat: null,
       history: [newLog, ...(roomGameState?.history || [])]
     });
+    await commitRoomStateUpdate(nextState);
   };
 
   const handleCautionInitiateCombat = async ({ attacker, defender, actionCard, characterMove, amplifyBonus = 0, isBackStab = false }) => {
@@ -1133,12 +1140,16 @@ export default function CautionModePage() {
       amount: damage > 0 ? `-${damage} HP` : ''
     };
 
-    await commitRoomStateUpdate({
+    const nextState = advanceTurn({
       ...roomGameState,
+      activePlayerIndex: (typeof roomGameState.activePlayerIndex === 'number' && roomPlayers[roomGameState.activePlayerIndex])
+        ? roomGameState.activePlayerIndex
+        : Math.max(0, roomPlayers.findIndex(p => String(p.id) === String(matchedPlayer.id))),
       players: updatedPlayers,
       pendingCombat: null,
       history: [newLog, ...(roomGameState?.history || [])]
     });
+    await commitRoomStateUpdate(nextState);
   };
 
   const handleCautionCompleteKontrol = async ({ attackerId, targetId, success, chosenOption, stolenCardId, forcedTargetId }) => {
@@ -1205,12 +1216,16 @@ export default function CautionModePage() {
       amount: success ? 'SUCCESS' : 'FAILED'
     };
 
-    await commitRoomStateUpdate({
+    const nextKontrolState = advanceTurn({
       ...roomGameState,
+      activePlayerIndex: (typeof roomGameState.activePlayerIndex === 'number' && roomPlayers[roomGameState.activePlayerIndex])
+        ? roomGameState.activePlayerIndex
+        : Math.max(0, roomPlayers.findIndex(p => String(p.id) === String(matchedPlayer.id))),
       players: updatedPlayers,
       pendingCombat: null,
       history: [newLog, ...(roomGameState?.history || [])]
     });
+    await commitRoomStateUpdate(nextKontrolState);
   };
 
   const handleCautionCompleteBlitz = async ({ attackerId, mode, targetId, damage = 200, splitDamage = 50 }) => {
@@ -1250,12 +1265,16 @@ export default function CautionModePage() {
       amount: '-200 AP'
     };
 
-    await commitRoomStateUpdate({
+    const nextBlitzState = advanceTurn({
       ...roomGameState,
+      activePlayerIndex: (typeof roomGameState.activePlayerIndex === 'number' && roomPlayers[roomGameState.activePlayerIndex])
+        ? roomGameState.activePlayerIndex
+        : Math.max(0, roomPlayers.findIndex(p => String(p.id) === String(matchedPlayer.id))),
       players: updatedPlayers,
       pendingCombat: null,
       history: [newLog, ...(roomGameState?.history || [])]
     });
+    await commitRoomStateUpdate(nextBlitzState);
   };
 
   const handleCautionConfirmXChange = async (exchangeData) => {
@@ -1296,12 +1315,16 @@ export default function CautionModePage() {
     };
 
     setXChangeModalData(null);
-    await commitRoomStateUpdate({
+    const nextState = advanceTurn({
       ...roomGameState,
+      activePlayerIndex: (typeof roomGameState.activePlayerIndex === 'number' && roomPlayers[roomGameState.activePlayerIndex])
+        ? roomGameState.activePlayerIndex
+        : Math.max(0, roomPlayers.findIndex(p => String(p.id) === String(matchedPlayer.id))),
       players: updatedPlayers,
       pendingCombat: null,
       history: [newLog, ...(roomGameState?.history || [])]
     });
+    await commitRoomStateUpdate(nextState);
   };
 
   const handleCautionCompleteRetreat = async ({ playerId, success }) => {
@@ -2298,6 +2321,120 @@ export default function CautionModePage() {
             </div>
           </div>
         )}
+
+        {/* Always-visible Bottom Action & Fate Card Row (matching Kontrola Mode) */}
+        {isJoined && matchedPlayer && (
+          <div
+            className="caution-panel"
+            style={{
+              marginTop: '14px',
+              padding: '12px 14px',
+              borderColor: isMyTurn ? '#39ff14' : 'rgba(0, 240, 255, 0.35)',
+              background: 'rgba(6, 11, 24, 0.94)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+              <span style={{ fontSize: '0.84rem', fontWeight: '900', color: isMyTurn ? '#39ff14' : '#00f0ff', letterSpacing: '0.6px' }}>
+                🃏 YOUR ACTION &amp; FATE CARDS ({matchedPlayer.actionCardsHand?.length || 0} Action · {matchedPlayer.fateCardsHand?.length || 0} Fate)
+              </span>
+              <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                {isMyTurn ? 'Tap any card to play it immediately' : 'View your hand anytime · Plays unlock on your turn'}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '6px' }}>
+              {(matchedPlayer.actionCardsHand || []).map((card, idx) => {
+                const cardImgUrl = getCardGraphicUrl(card.name);
+                return (
+                  <button
+                    key={card.instanceId || idx}
+                    onClick={() => {
+                      if (!isMyTurn || matchedPlayer.turnActionCompleted) {
+                        setShowCardZoneModal(true);
+                        return;
+                      }
+                      soundFX?.playCard?.();
+                      setPreselectedActionCardId(card.instanceId || null);
+                      setShowCardActionModal(true);
+                    }}
+                    style={{
+                      flex: '0 0 112px',
+                      background: 'rgba(12, 20, 42, 0.96)',
+                      border: `1.5px solid ${card.color || 'rgba(0, 240, 255, 0.45)'}`,
+                      borderRadius: '10px',
+                      padding: '6px',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '4px',
+                      textAlign: 'center'
+                    }}
+                    title={card.desc || card.name}
+                  >
+                    {cardImgUrl ? (
+                      <img
+                        src={cardImgUrl}
+                        alt={card.name}
+                        style={{ width: '100%', height: '82px', objectFit: 'contain', borderRadius: '6px' }}
+                        onError={(e) => { e.target.style.display = 'none'; }}
+                      />
+                    ) : (
+                      <div style={{ fontSize: '1.8rem', height: '82px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        {card.icon || '🃏'}
+                      </div>
+                    )}
+                    <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#fff', lineHeight: 1.2 }}>
+                      {card.name}
+                    </div>
+                    <div style={{ fontSize: '0.66rem', fontWeight: 'bold', color: '#FBC80D' }}>
+                      {card.costET || 0} ET
+                    </div>
+                  </button>
+                );
+              })}
+
+              {(matchedPlayer.fateCardsHand || []).map((fCard, idx) => (
+                <button
+                  key={fCard.instanceId || `fate_${idx}`}
+                  onClick={() => {
+                    soundFX?.playMenuSelect?.();
+                    setIsFateCardModalOpen(true);
+                  }}
+                  style={{
+                    flex: '0 0 112px',
+                    background: 'rgba(42, 16, 68, 0.92)',
+                    border: '1.5px solid #a855f7',
+                    borderRadius: '10px',
+                    padding: '6px',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '4px',
+                    textAlign: 'center'
+                  }}
+                  title={fCard.desc || fCard.title}
+                >
+                  <img
+                    src={getFateCardImageUrl(fCard)}
+                    alt={fCard.title}
+                    style={{ width: '100%', height: '82px', objectFit: 'contain', borderRadius: '6px' }}
+                    onError={(e) => { e.target.style.display = 'none'; }}
+                  />
+                  <div style={{ fontSize: '0.7rem', fontWeight: '800', color: '#d8b4fe', lineHeight: 1.2 }}>
+                    #{fCard.cardNumber} {fCard.title}
+                  </div>
+                  <div style={{ fontSize: '0.64rem', fontWeight: 'bold', color: '#FBC80D' }}>
+                    ✨ FATE
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </main>
 
       {/* Large 10..1 Turn Countdown Number in Caution Mode (non-blocking) */}
@@ -2413,7 +2550,11 @@ export default function CautionModePage() {
         <CardActionModal
           activePlayer={matchedPlayer}
           allPlayers={roomPlayers}
-          onClose={() => setShowCardActionModal(false)}
+          initialSelectedInstanceId={preselectedActionCardId}
+          onClose={() => {
+            setShowCardActionModal(false);
+            setPreselectedActionCardId(null);
+          }}
           onInitiateCombat={handleCautionInitiateCombat}
           onApplyInstantEffect={handleCautionApplyInstantEffect}
           onDiscardCard={handleCautionDiscardCard}

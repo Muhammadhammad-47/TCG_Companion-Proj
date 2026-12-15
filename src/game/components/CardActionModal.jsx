@@ -19,10 +19,11 @@ export default function CardActionModal({
   onShowLevelRequirement,
   onDiscardCard,
   onOpenSecretAllianceInvite,
-  onOpenXChange
+  onOpenXChange,
+  initialSelectedInstanceId = null
 }) {
   const [selectedInstanceId, setSelectedInstanceId] = useState(
-    activePlayer.actionCardsHand?.[0]?.instanceId || null
+    initialSelectedInstanceId || activePlayer.actionCardsHand?.[0]?.instanceId || null
   );
   const [selectedMoveId, setSelectedMoveId] = useState(null);
   const [selectedWildOption, setSelectedWildOption] = useState(null);

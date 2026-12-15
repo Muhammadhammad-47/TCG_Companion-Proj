@@ -633,7 +633,12 @@ export default function BattleArena({
         type: 'xchange',
         amount: '🔄'
       };
-      setGameState({ ...gameState, players: updatedPlayers, history: [xChangeLog, ...(gameState.history || [])] });
+      const nextState = advanceTurn({
+        ...gameState,
+        players: updatedPlayers,
+        history: [xChangeLog, ...(gameState.history || [])]
+      });
+      setGameState({ ...nextState, turnStartedAt: Date.now() });
 
       setLocalChatMessages(prev => [...prev, {
         id: `xchange_${Date.now()}`,
@@ -1423,13 +1428,20 @@ export default function BattleArena({
       });
     }
 
-    setGameState(prev => ({
-      ...prev,
-      players: finalPlayers,
-      pendingCombat: null,
-      history: [...newLogs, ...(prev?.history || gameState.history || [])],
-      lastActionLog: newLogs[0]
-    }));
+    setGameState(prev => {
+      const baseNext = {
+        ...(prev || gameState),
+        players: finalPlayers,
+        pendingCombat: null,
+        history: [...newLogs, ...(prev?.history || gameState.history || [])],
+        lastActionLog: newLogs[0]
+      };
+      if (anyDefeatedHoldsRevive || (shouldShowCrystalSplitModal && finalPlayers.length >= 3 && defenderStillDefeated)) {
+        return baseNext;
+      }
+      const nextState = advanceTurn(baseNext);
+      return { ...nextState, turnStartedAt: Date.now() };
+    });
   };
 
   // Instant card effect (Heal, Shield, Antidote, Poison, Amplify, VITALITY)
@@ -1659,12 +1671,13 @@ export default function BattleArena({
       amount: logAmount
     };
 
-    setGameState({
+    const nextState = advanceTurn({
       ...gameState,
       players: updatedPlayers,
       history: [newLog, ...(gameState.history || [])],
       lastActionLog: newLog
     });
+    setGameState({ ...nextState, turnStartedAt: Date.now() });
   };
 
   // Complete Kontrol Action
@@ -1748,11 +1761,12 @@ export default function BattleArena({
       amount: success ? 'SUCCESS' : 'FAILED'
     };
 
-    setGameState({
+    const nextState = advanceTurn({
       ...gameState,
       players: updatedPlayers,
       history: [newLog, ...(gameState.history || [])]
     });
+    setGameState({ ...nextState, turnStartedAt: Date.now() });
   };
 
   // Complete Saigo No Blitz Action
@@ -1839,11 +1853,14 @@ export default function BattleArena({
       return;
     }
 
-    setGameState({
+    const nextBlitzState = advanceTurn({
       ...gameState,
       players: finalPlayers,
       history: [newLog, ...(gameState.history || [])]
     });
+    setGameState(anyDefeatedHoldsRevive
+      ? { ...gameState, players: finalPlayers, history: [newLog, ...(gameState.history || [])] }
+      : { ...nextBlitzState, turnStartedAt: Date.now() });
   };
 
   // Complete Retreat Action
