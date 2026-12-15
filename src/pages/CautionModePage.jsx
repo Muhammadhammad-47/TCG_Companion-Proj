@@ -501,6 +501,7 @@ export default function CautionModePage() {
   const liveMaxShield = matchedPlayer ? (matchedPlayer.maxShield ?? matchedPlayer.shield ?? 0) : 0;
   const liveShieldDisplay = liveShield > 0 ? `${liveShield}/${liveMaxShield || liveShield}` : '0';
   const liveLevel = matchedPlayer ? (matchedPlayer.level ?? 1) : 1;
+  const hasUsedSessionActionCard = Boolean(matchedPlayer?.cautionActionCardUsed);
   const cardHistoryLogs = roomGameState?.logs || roomGameState?.history || [];
 
   const activeTurnIdxForCheck = typeof roomGameState?.activePlayerIndex === 'number'
@@ -870,6 +871,10 @@ export default function CautionModePage() {
 
   const handleCautionApplyInstantEffect = async ({ type, sourcePlayerId, targetPlayerId, costET = 0, amount = 0, cardName = null, actionCardId = null, playedInstanceId }) => {
     if (!isMyTurn || !matchedPlayer) return;
+    if (playedInstanceId && matchedPlayer.cautionActionCardUsed) {
+      setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
+      return;
+    }
     setShowCardActionModal(false);
     setTurnError(null);
 
@@ -889,6 +894,7 @@ export default function CautionModePage() {
           ...p,
           energyTokens: Math.max(0, (p.energyTokens || 0) - costET),
           actionCardsHand: replaceHandCard(p.actionCardsHand, playedInstanceId),
+          ...(playedInstanceId ? { cautionActionCardUsed: true } : {}),
           turnActionCompleted: true
         };
         if (type === 'heal') {
@@ -1020,6 +1026,10 @@ export default function CautionModePage() {
 
   const handleCautionInitiateCombat = async ({ attacker, defender, actionCard, characterMove, amplifyBonus = 0, isBackStab = false }) => {
     if (!isMyTurn || !matchedPlayer) return;
+    if (actionCard?.instanceId && matchedPlayer.cautionActionCardUsed) {
+      setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
+      return;
+    }
     setShowCardActionModal(false);
     setTurnError(null);
     const totalET = (actionCard?.costET || 0) + (characterMove?.costET || 0);
@@ -1099,6 +1109,7 @@ export default function CautionModePage() {
           ...p,
           energyTokens: Math.max(0, (p.energyTokens || 0) - (totalET || 0)),
           actionCardsHand: replaceHandCard(p.actionCardsHand, actionCard?.instanceId),
+          ...(actionCard?.instanceId ? { cautionActionCardUsed: true } : {}),
           characterCardMoves: updatedCharMoves,
           fateCardsHand: drawnAtkFate ? [...(p.fateCardsHand || []), drawnAtkFate] : (p.fateCardsHand || []),
           extraTurns,
@@ -1296,7 +1307,12 @@ export default function CautionModePage() {
         );
         if (playedId) newHand.push(...drawRandomCards(1));
         newHand.push(exchangeData.defenderCard);
-        return { ...p, actionCardsHand: newHand, turnActionCompleted: true };
+        return {
+          ...p,
+          actionCardsHand: newHand,
+          ...(playedId ? { cautionActionCardUsed: true } : {}),
+          turnActionCompleted: true
+        };
       }
       if (String(p.id) === String(defender.id)) {
         const newHand = (p.actionCardsHand || []).filter(c => !isSameCard(c, exchangeData.defenderCard));
@@ -1352,6 +1368,7 @@ export default function CautionModePage() {
           retreatedThisTurn: success,
           extraTurns: 0,
           actionCardsHand: newHand,
+          ...(playedInstanceId ? { cautionActionCardUsed: true } : {}),
           ...(success && !pendingCombatData ? { turnActionCompleted: true } : {})
         };
       }
@@ -2042,11 +2059,18 @@ export default function CautionModePage() {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '8px' }}>
                       <button
                         className="caution-cta-btn"
-                        disabled={Boolean(matchedPlayer?.turnActionCompleted)}
-                        onClick={() => setShowCardActionModal(true)}
+                        disabled={Boolean(matchedPlayer?.turnActionCompleted) || hasUsedSessionActionCard}
+                        onClick={() => {
+                          if (hasUsedSessionActionCard) {
+                            setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
+                            return;
+                          }
+                          setShowCardActionModal(true);
+                        }}
+                        style={{ opacity: (matchedPlayer?.turnActionCompleted || hasUsedSessionActionCard) ? 0.45 : 1 }}
                       >
                         <Swords size={15} />
-                        <span>PLAY ACTION CARD</span>
+                        <span>{hasUsedSessionActionCard ? '🚫 1 ACTION CARD USED' : 'PLAY ACTION CARD'}</span>
                       </button>
 
                       <button
@@ -2337,8 +2361,10 @@ export default function CautionModePage() {
               <span style={{ fontSize: '0.84rem', fontWeight: '900', color: isMyTurn ? '#39ff14' : '#00f0ff', letterSpacing: '0.6px' }}>
                 🃏 YOUR ACTION &amp; FATE CARDS ({matchedPlayer.actionCardsHand?.length || 0} Action · {matchedPlayer.fateCardsHand?.length || 0} Fate)
               </span>
-              <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                {isMyTurn ? 'Tap any card to play it immediately' : 'View your hand anytime · Plays unlock on your turn'}
+              <span style={{ fontSize: '0.75rem', color: hasUsedSessionActionCard ? '#ff8fa3' : '#94a3b8', fontWeight: hasUsedSessionActionCard ? '800' : 'normal' }}>
+                {hasUsedSessionActionCard
+                  ? '🚫 Session limit reached (1 Action Card used) · View-only'
+                  : (isMyTurn ? 'Tap any card to play it immediately (1/session)' : 'View your hand anytime · 1 Action Card per session')}
               </span>
             </div>
 
@@ -2349,6 +2375,11 @@ export default function CautionModePage() {
                   <button
                     key={card.instanceId || idx}
                     onClick={() => {
+                      if (hasUsedSessionActionCard) {
+                        setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
+                        setShowCardZoneModal(true);
+                        return;
+                      }
                       if (!isMyTurn || matchedPlayer.turnActionCompleted) {
                         setShowCardZoneModal(true);
                         return;
