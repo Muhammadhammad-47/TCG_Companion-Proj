@@ -483,6 +483,11 @@ export function Chat({ onBack, isOverlay = false }) {
           if (text) setDocumentText(text);
         })
         .catch(err => console.warn("Focus refresh failed:", err));
+      knowledgeService.fetchRulesKnowledge(true)
+        .then((loaded) => {
+          if (loaded && loaded.length > 0) setActiveRules(loaded);
+        })
+        .catch(err => console.warn("Rules focus refresh failed:", err));
     };
     window.addEventListener('focus', handleFocus);
 
@@ -605,7 +610,19 @@ export function Chat({ onBack, isOverlay = false }) {
       }
     }
 
-    // 5. Scored Knowledge Pack Matching
+    const STOP_WORDS = new Set([
+      'the', 'is', 'at', 'which', 'on', 'a', 'an', 'and', 'or', 'in', 'to', 'for', 'of', 'with',
+      'what', 'whats', 'what\'s', 'how', 'who', 'when', 'where', 'why', 'can', 'you', 'tell', 'me',
+      'about', 'does', 'do', 'are', 'i', 'my', 'your', 'it', 'this', 'that', 'list', 'show', 'give'
+    ]);
+    const queryTokens = Array.from(new Set(
+      qLower
+        .replace(/[^a-z0-9\-_\s]/g, ' ')
+        .split(/\s+/)
+        .filter(w => w && !STOP_WORDS.has(w) && (w.length >= 3 || /\d/.test(w)))
+    ));
+
+    // 5. Scored Knowledge Pack Matching (keywords + topic + shortAnswer + details)
     let bestKnowledge = null;
     let highestScore = 0;
 
@@ -619,6 +636,21 @@ export function Chat({ onBack, isOverlay = false }) {
           score += kStr.includes(' ') ? 5 : (kStr.length >= 5 ? 3 : 2);
         }
       }
+
+      const topicLower = String(item.topic || '').toLowerCase();
+      const shortAnsLower = String(item.shortAnswer || item.short_answer || '').toLowerCase();
+      const detailsLower = String(item.details || '').toLowerCase();
+
+      if (qClean.length >= 4 && topicLower.includes(qClean)) score += 5;
+      if (qClean.length >= 4 && detailsLower.includes(qClean)) score += 4;
+
+      for (const t of queryTokens) {
+        if (topicLower.includes(t)) score += 2;
+        if (shortAnsLower.includes(t) || detailsLower.includes(t)) {
+          score += /\d|[-_]/.test(t) ? 3 : 1;
+        }
+      }
+
       if (score > highestScore) {
         highestScore = score;
         bestKnowledge = item;
@@ -630,35 +662,39 @@ export function Chat({ onBack, isOverlay = false }) {
       return `${shortAns}\n\n${bestKnowledge.details}`;
     }
 
-    // 6. Fallback Rulebook / AI_Breakdowns Paragraph Search (with Stopword filtering)
-    if (documentText) {
-      const STOP_WORDS = new Set([
-        'the', 'is', 'at', 'which', 'on', 'a', 'an', 'and', 'or', 'in', 'to', 'for', 'of', 'with',
-        'what', 'whats', 'what\'s', 'how', 'who', 'when', 'where', 'why', 'can', 'you', 'tell', 'me',
-        'about', 'does', 'do', 'are', 'i', 'my', 'your', 'it', 'this', 'that'
-      ]);
+    // 6. Fallback Rulebook / Knowledge Documents Paragraph Search (handles codes & multi-paragraph lists)
+    if (documentText && queryTokens.length > 0) {
       const paragraphs = documentText.split(/\n\s*\n/).filter(p => p.trim() !== '');
-      const queryTokens = qClean.split(/\s+/).filter(w => w.length > 2 && !STOP_WORDS.has(w));
+      const scoredParagraphs = [];
 
-      if (queryTokens.length > 0) {
-        let bestMatch = "";
-        let maxDocScore = 0;
+      for (const p of paragraphs) {
+        let pScore = 0;
+        let matchedTokens = 0;
+        const pLower = p.toLowerCase();
 
-        for (let p of paragraphs) {
-          let pScore = 0;
-          const pLower = p.toLowerCase();
-          for (let t of queryTokens) {
-            if (pLower.includes(t)) pScore += 1;
-          }
-          if (pScore > maxDocScore) {
-            maxDocScore = pScore;
-            bestMatch = p;
+        if (qClean.length >= 4 && pLower.includes(qClean)) {
+          pScore += 4;
+        }
+        for (const t of queryTokens) {
+          if (pLower.includes(t)) {
+            matchedTokens += 1;
+            pScore += /\d|[-_]/.test(t) ? 3 : 1;
           }
         }
-
-        if (maxDocScore >= 2) {
-          return bestMatch.trim();
+        if (pScore > 0) {
+          scoredParagraphs.push({ text: p.trim(), score: pScore, matchedTokens });
         }
+      }
+
+      scoredParagraphs.sort((a, b) => b.score - a.score);
+      const top = scoredParagraphs[0];
+      if (top && (top.score >= 2 || (queryTokens.length === 1 && top.matchedTokens === 1 && (/\d|[-_]/.test(queryTokens[0]) || queryTokens[0].length >= 4)))) {
+        const minKeep = Math.max(2, Math.floor(top.score * 0.65));
+        const combined = scoredParagraphs
+          .filter(item => item.score >= minKeep)
+          .slice(0, 3)
+          .map(item => item.text);
+        return combined.join('\n\n');
       }
     }
 
