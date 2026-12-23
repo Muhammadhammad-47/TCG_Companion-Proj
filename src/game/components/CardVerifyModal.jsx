@@ -1,0 +1,572 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  X, Camera, CameraOff, Keyboard, CheckCircle2, AlertTriangle,
+  Sparkles, ShieldAlert, ScanLine, Loader2
+} from 'lucide-react';
+import { cardIdentificationService, isVisionRecognitionConfigured } from '../../services/cardIdentificationService';
+import { findMatchingHandCard } from '../data/cardRegistry';
+import { soundFX } from '../utils/audio';
+
+export default function CardVerifyModal({
+  isOpen,
+  onClose,
+  mode = 'all', // 'all' | 'action' | 'fate'
+  actionHand = [],
+  fateHand = [],
+  onConfirmVerifiedCard // ({ canonicalCard, matchedHandCard, isInHand, source }) => void
+}) {
+  const [activeTab, setActiveTab] = useState('manual'); // 'manual' | 'camera'
+  const [manualCode, setManualCode] = useState('');
+  const [isScanning, setIsScanning] = useState(false);
+  const [result, setResult] = useState(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const canvasRef = useRef(null);
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  };
+
+  const startCamera = async () => {
+    setCameraError('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCameraError('Camera access is not supported on this device/browser. Please use Short Code Entry.');
+      setActiveTab('manual');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } }
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      setCameraActive(true);
+    } catch (err) {
+      console.warn('[CardVerifyModal] Camera start failed:', err);
+      setCameraError('Camera permission denied or camera unavailable. Please enter the short card code manually.');
+      setCameraActive(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopCamera();
+      setResult(null);
+      setManualCode('');
+      setIsScanning(false);
+      setCameraError('');
+      return;
+    }
+    if (activeTab === 'camera') {
+      startCamera();
+    } else {
+      stopCamera();
+    }
+    return () => stopCamera();
+  }, [isOpen, activeTab]);
+
+  if (!isOpen) return null;
+
+  const evaluateResult = (rawResult) => {
+    if (!rawResult || rawResult.status !== 'ok' || !rawResult.card) {
+      setResult(rawResult);
+      return;
+    }
+
+    const card = rawResult.card;
+    if (mode === 'action' && card.cardGroup !== 'ACTION') {
+      setResult({
+        ...rawResult,
+        status: 'wrong_group',
+        error: `${card.code} (${card.name}) is a Fate Card, not an Action Card. Use the Fate Card workflow instead.`
+      });
+      return;
+    }
+    if (mode === 'fate' && card.cardGroup !== 'FATE') {
+      setResult({
+        ...rawResult,
+        status: 'wrong_group',
+        error: `${card.code} (${card.name}) is an Action Card, not a Fate Card. Use the Action Card workflow instead.`
+      });
+      return;
+    }
+
+    const relevantHand = card.cardGroup === 'FATE' ? fateHand : actionHand;
+    const matchedHandCard = findMatchingHandCard(relevantHand, card);
+    setResult({
+      ...rawResult,
+      matchedHandCard,
+      isInHand: Boolean(matchedHandCard)
+    });
+  };
+
+  const handleManualLookup = (e) => {
+    e?.preventDefault?.();
+    if (!manualCode.trim()) return;
+    soundFX?.playClick?.();
+    const identified = cardIdentificationService.identifyByCode(manualCode.trim());
+    evaluateResult(identified);
+    if (identified.status === 'ok') {
+      soundFX?.playCard?.();
+    }
+  };
+
+  const handleCaptureAndScan = async () => {
+    if (!videoRef.current || isScanning) return;
+    const video = videoRef.current;
+    if (video.readyState < 2) {
+      setCameraError('Camera is still warming up. Please try again in a moment.');
+      return;
+    }
+
+    setIsScanning(true);
+    setCameraError('');
+    setResult(null);
+
+    try {
+      const canvas = canvasRef.current || document.createElement('canvas');
+      canvasRef.current = canvas;
+      const maxDim = 960;
+      const scale = Math.min(1, maxDim / Math.max(video.videoWidth || 640, video.videoHeight || 480));
+      canvas.width = Math.max(1, Math.round((video.videoWidth || 640) * scale));
+      canvas.height = Math.max(1, Math.round((video.videoHeight || 480) * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+
+      const identified = await cardIdentificationService.identifyByCameraFrame(dataUrl);
+      evaluateResult(identified);
+      if (identified.status === 'ok') {
+        soundFX?.playCard?.();
+      }
+    } catch (err) {
+      console.warn('[CardVerifyModal] Capture error:', err);
+      setResult({
+        status: 'error',
+        normalizedCode: null,
+        card: null,
+        error: 'Failed to capture camera frame. Please enter the short card code manually.'
+      });
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const handleConfirm = () => {
+    if (!result || result.status !== 'ok' || !result.card) return;
+    soundFX?.playMenuSelect?.();
+    stopCamera();
+    if (onConfirmVerifiedCard) {
+      onConfirmVerifiedCard({
+        canonicalCard: result.card,
+        matchedHandCard: result.matchedHandCard || null,
+        isInHand: Boolean(result.isInHand),
+        source: result.source || activeTab
+      });
+    }
+    onClose?.();
+  };
+
+  const verifiedCard = result?.status === 'ok' ? result.card : null;
+  const packColor = verifiedCard?.pack === 'PREMIUM'
+    ? '#FBC80D'
+    : verifiedCard?.pack === 'FATE'
+      ? '#c084fc'
+      : '#00f0ff';
+  const visionReady = isVisionRecognitionConfigured();
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        backgroundColor: 'rgba(3, 6, 18, 0.9)',
+        backdropFilter: 'blur(10px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 1000000,
+        padding: '16px'
+      }}
+      onClick={() => {
+        stopCamera();
+        onClose?.();
+      }}
+    >
+      <div
+        style={{
+          background: 'linear-gradient(160deg, #0b1630 0%, #050a18 100%)',
+          border: '1.5px solid #00f0ff',
+          borderRadius: '18px',
+          boxShadow: '0 24px 70px rgba(0, 0, 0, 0.92), 0 0 36px rgba(0, 240, 255, 0.25)',
+          width: '100%',
+          maxWidth: '500px',
+          maxHeight: '92vh',
+          overflowY: 'auto',
+          padding: '20px',
+          color: '#fff'
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '12px' }}>
+          <div>
+            <div style={{ fontSize: '0.7rem', color: '#00f0ff', letterSpacing: '1.2px', fontWeight: 'bold' }}>
+              PHYSICAL-TO-DIGITAL VERIFICATION
+            </div>
+            <h2 style={{ margin: '2px 0 0 0', fontSize: '1.2rem', fontFamily: 'Orbitron, sans-serif' }}>
+              {mode === 'fate' ? 'VERIFY FATE CARD' : mode === 'action' ? 'VERIFY ACTION CARD' : 'VERIFY PHYSICAL CARD'}
+            </h2>
+          </div>
+          <button
+            onClick={() => {
+              stopCamera();
+              onClose?.();
+            }}
+            style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '4px' }}
+          >
+            <X size={22} />
+          </button>
+        </div>
+
+        {/* Mode Tabs */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '14px' }}>
+          <button
+            onClick={() => setActiveTab('manual')}
+            style={{
+              padding: '10px',
+              borderRadius: '10px',
+              border: activeTab === 'manual' ? '1.5px solid #00f0ff' : '1px solid rgba(255,255,255,0.15)',
+              background: activeTab === 'manual' ? 'rgba(0,240,255,0.14)' : 'rgba(255,255,255,0.04)',
+              color: activeTab === 'manual' ? '#00f0ff' : '#cbd5e1',
+              fontWeight: 'bold',
+              fontSize: '0.84rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px'
+            }}
+          >
+            <Keyboard size={16} /> SHORT CODE
+          </button>
+          <button
+            onClick={() => setActiveTab('camera')}
+            style={{
+              padding: '10px',
+              borderRadius: '10px',
+              border: activeTab === 'camera' ? '1.5px solid #FBC80D' : '1px solid rgba(255,255,255,0.15)',
+              background: activeTab === 'camera' ? 'rgba(251,200,13,0.14)' : 'rgba(255,255,255,0.04)',
+              color: activeTab === 'camera' ? '#FBC80D' : '#cbd5e1',
+              fontWeight: 'bold',
+              fontSize: '0.84rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px'
+            }}
+          >
+            <Camera size={16} /> AI CAMERA SCAN
+          </button>
+        </div>
+
+        {/* Tab 1: Manual Short Code Entry */}
+        {activeTab === 'manual' && (
+          <form onSubmit={handleManualLookup} style={{ marginBottom: '14px' }}>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'rgba(255,255,255,0.72)', marginBottom: '6px' }}>
+              Enter printed code (case-insensitive, dash optional — e.g. <strong>A028</strong>, <strong>A-028</strong>, <strong>F001</strong>)
+            </label>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <input
+                type="text"
+                value={manualCode}
+                onChange={(e) => setManualCode(e.target.value.toUpperCase())}
+                placeholder={mode === 'fate' ? 'F001' : 'A028'}
+                autoFocus
+                style={{
+                  flex: 1,
+                  padding: '11px 14px',
+                  borderRadius: '10px',
+                  border: '1.5px solid rgba(0,240,255,0.45)',
+                  background: 'rgba(0,0,0,0.45)',
+                  color: '#fff',
+                  fontSize: '1.05rem',
+                  fontWeight: 'bold',
+                  letterSpacing: '1.5px',
+                  fontFamily: 'Orbitron, sans-serif'
+                }}
+              />
+              <button
+                type="submit"
+                disabled={!manualCode.trim()}
+                style={{
+                  padding: '11px 18px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: manualCode.trim() ? 'linear-gradient(90deg, #00f0ff, #0088ff)' : '#334155',
+                  color: manualCode.trim() ? '#000' : '#94a3b8',
+                  fontWeight: '900',
+                  fontSize: '0.88rem',
+                  cursor: manualCode.trim() ? 'pointer' : 'not-allowed'
+                }}
+              >
+                VERIFY
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Tab 2: AI Camera Artwork Scan */}
+        {activeTab === 'camera' && (
+          <div style={{ marginBottom: '14px' }}>
+            {!visionReady && (
+              <div style={{
+                marginBottom: '10px',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: '1px solid rgba(251,200,13,0.45)',
+                background: 'rgba(251,200,13,0.1)',
+                color: '#fde047',
+                fontSize: '0.78rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}>
+                <AlertTriangle size={16} />
+                <span>AI camera recognition requires <code>VITE_GROQ_API_KEY</code>. Use Short Code Entry if unavailable.</span>
+              </div>
+            )}
+
+            <div style={{
+              position: 'relative',
+              width: '100%',
+              aspectRatio: '4 / 3',
+              background: '#000',
+              borderRadius: '12px',
+              overflow: 'hidden',
+              border: '1.5px solid rgba(251,200,13,0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: '10px'
+            }}>
+              {cameraActive ? (
+                <>
+                  <video
+                    ref={videoRef}
+                    playsInline
+                    muted
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                  <div style={{
+                    position: 'absolute',
+                    inset: '14%',
+                    border: '2px dashed rgba(0, 240, 255, 0.75)',
+                    borderRadius: '12px',
+                    pointerEvents: 'none'
+                  }} />
+                </>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '16px', color: '#94a3b8', fontSize: '0.84rem' }}>
+                  <CameraOff size={32} style={{ marginBottom: '8px' }} />
+                  <div>{cameraError || 'Starting camera preview...'}</div>
+                </div>
+              )}
+            </div>
+
+            <button
+              onClick={handleCaptureAndScan}
+              disabled={!cameraActive || isScanning}
+              style={{
+                width: '100%',
+                padding: '12px',
+                borderRadius: '10px',
+                border: 'none',
+                background: (!cameraActive || isScanning) ? '#334155' : 'linear-gradient(90deg, #FBC80D, #ff9900)',
+                color: (!cameraActive || isScanning) ? '#94a3b8' : '#000',
+                fontWeight: '900',
+                fontSize: '0.92rem',
+                cursor: (!cameraActive || isScanning) ? 'not-allowed' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
+            >
+              {isScanning ? <Loader2 size={18} className="animate-spin" /> : <ScanLine size={18} />}
+              <span>{isScanning ? 'IDENTIFYING CARD...' : 'CAPTURE & IDENTIFY CARD'}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Result: Error / Unknown / Ambiguous */}
+        {result && result.status !== 'ok' && (
+          <div style={{
+            padding: '12px 14px',
+            borderRadius: '12px',
+            border: '1.5px solid #ff3b6b',
+            background: 'rgba(255, 59, 107, 0.12)',
+            color: '#ff9bb3',
+            fontSize: '0.86rem',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '10px',
+            marginBottom: '12px'
+          }}>
+            <ShieldAlert size={20} style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <div style={{ fontWeight: 'bold', color: '#fff', marginBottom: '2px' }}>
+                {result.status === 'ambiguous' ? 'Ambiguous Card Scan' : result.status === 'wrong_group' ? 'Wrong Card Type' : 'Card Not Recognized'}
+              </div>
+              <div>{result.error}</div>
+            </div>
+          </div>
+        )}
+
+        {/* Result: Verified Canonical Card */}
+        {verifiedCard && (
+          <div style={{
+            padding: '14px',
+            borderRadius: '12px',
+            border: `1.5px solid ${packColor}`,
+            background: 'rgba(15, 23, 42, 0.85)',
+            marginBottom: '12px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '3px 9px',
+                borderRadius: '6px',
+                background: 'rgba(255,255,255,0.08)',
+                border: `1px solid ${packColor}`,
+                color: packColor,
+                fontSize: '0.74rem',
+                fontWeight: '900',
+                fontFamily: 'Orbitron, sans-serif'
+              }}>
+                <Sparkles size={12} /> {verifiedCard.code} · {verifiedCard.pack}
+              </span>
+              <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                {verifiedCard.cardGroup === 'ACTION' ? `${verifiedCard.costET} ET` : (verifiedCard.rarity || 'FATE')}
+                {verifiedCard.element ? ` · ${verifiedCard.element}` : ''}
+              </span>
+            </div>
+
+            <div style={{ fontSize: '1.12rem', fontWeight: '900', color: '#fff', marginBottom: '6px' }}>
+              {verifiedCard.name}
+            </div>
+            <div style={{ fontSize: '0.84rem', color: 'rgba(255,255,255,0.82)', lineHeight: 1.45, marginBottom: '10px' }}>
+              {verifiedCard.desc}
+            </div>
+
+            {verifiedCard.requiresPhysicalCharacterPrompt && (
+              <div style={{
+                padding: '8px 10px',
+                borderRadius: '8px',
+                background: 'rgba(251,200,13,0.12)',
+                border: '1px solid rgba(251,200,13,0.45)',
+                color: '#fde047',
+                fontSize: '0.78rem',
+                marginBottom: '8px'
+              }}>
+                ⚔️ <strong>Physical Character Card Required:</strong> After confirming, place your physical Character Card in the center of the table (no scan/QR claim needed).
+              </div>
+            )}
+
+            {(actionHand.length > 0 || fateHand.length > 0) && !result.isInHand && (
+              <div style={{
+                padding: '8px 10px',
+                borderRadius: '8px',
+                background: 'rgba(255,153,0,0.12)',
+                border: '1px solid rgba(255,153,0,0.5)',
+                color: '#fdba74',
+                fontSize: '0.78rem',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '6px'
+              }}>
+                <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+                <span>
+                  This card ({verifiedCard.code}) is not currently in your digital hand. You can review its official definition above, and it will not silently substitute or play another card.
+                </span>
+              </div>
+            )}
+
+            {result.isInHand && (
+              <div style={{
+                padding: '6px 10px',
+                borderRadius: '8px',
+                background: 'rgba(57,255,20,0.12)',
+                border: '1px solid rgba(57,255,20,0.45)',
+                color: '#86efac',
+                fontSize: '0.78rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <CheckCircle2 size={15} />
+                <span>Matched card in your digital hand! Ready to select.</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Footer Actions */}
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            onClick={handleConfirm}
+            disabled={!verifiedCard}
+            style={{
+              flex: 1,
+              padding: '12px',
+              borderRadius: '10px',
+              border: 'none',
+              background: verifiedCard ? 'linear-gradient(90deg, #39ff14, #00c853)' : '#334155',
+              color: verifiedCard ? '#000' : '#94a3b8',
+              fontWeight: '900',
+              fontSize: '0.9rem',
+              cursor: verifiedCard ? 'pointer' : 'not-allowed'
+            }}
+          >
+            {result?.isInHand ? 'SELECT VERIFIED CARD' : 'ACKNOWLEDGE CARD'}
+          </button>
+          <button
+            onClick={() => {
+              stopCamera();
+              onClose?.();
+            }}
+            style={{
+              padding: '12px 16px',
+              borderRadius: '10px',
+              border: '1px solid rgba(255,255,255,0.2)',
+              background: 'transparent',
+              color: '#fff',
+              cursor: 'pointer',
+              fontWeight: 'bold'
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+
+        <div style={{ marginTop: '10px', fontSize: '0.72rem', color: '#64748b', textAlign: 'center' }}>
+          Gameplay verification only — separate from Character Card QR ownership claims.
+        </div>
+      </div>
+    </div>
+  );
+}

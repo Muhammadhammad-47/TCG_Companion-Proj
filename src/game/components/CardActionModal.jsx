@@ -4,6 +4,8 @@ import { CHARACTERS, ZOMBIE_PROFILE, getAssetUrl } from '../data/characters';
 import { soundFX } from '../utils/audio';
 import { ArrowLeft, Zap, Shield, Sparkles, Flame, Brain, Skull, Heart, Swords, Target, Play, X, Trash2, QrCode, ShoppingBag } from 'lucide-react';
 import ElementIcon from './ElementIcon';
+import CardVerifyModal from './CardVerifyModal';
+import { requiresCharacterCardPrompt } from '../data/cardRegistry';
 
 export default function CardActionModal({
   activePlayer,
@@ -33,6 +35,7 @@ export default function CardActionModal({
   const [amplifyChoice, setAmplifyChoice] = useState('hp'); // 'hp' | 'ap' | 'dp'
   const [awaitingPhysicalPlacement, setAwaitingPhysicalPlacement] = useState(false);
   const [placementData, setPlacementData] = useState(null);
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
 
   const isZombie = activePlayer.isZombie;
@@ -211,7 +214,7 @@ export default function CardActionModal({
             ? (allCharMoves.find(m => m.name === selectedWildOption) || currentMove)
             : currentMove);
 
-      setPlacementData({
+      const combatPayload = {
         attacker: activePlayer,
         defender: targetPlayer,
         actionCard: currentAction,
@@ -219,8 +222,17 @@ export default function CardActionModal({
         amplifyBonus: amplifyChoice === 'ap' ? 20 : 0,
         playerCount: allPlayers.length,
         isBackStab: currentAction.id === 'backstab' || (currentAction.name || '').toUpperCase().includes('BACK STAB')
-      });
-      setAwaitingPhysicalPlacement(true);
+      };
+
+      // Per developer brief (Section 3.4 & 3.5): ONLY Attack X1 (A-005) and Attack X2 (A-006)
+      // trigger the physical Character Card center-of-table prompt (no scan/QR claim required).
+      if (requiresCharacterCardPrompt(currentAction)) {
+        setPlacementData(combatPayload);
+        setAwaitingPhysicalPlacement(true);
+        return;
+      }
+
+      onInitiateCombat(combatPayload);
       return;
     }
 
@@ -588,7 +600,31 @@ export default function CardActionModal({
                 </h2>
               </div>
             </div>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}><X size={24} /></button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                onClick={() => {
+                  soundFX?.playClick?.();
+                  setShowVerifyModal(true);
+                }}
+                style={{
+                  background: 'rgba(0, 240, 255, 0.14)',
+                  border: '1px solid #00f0ff',
+                  color: '#00f0ff',
+                  borderRadius: '8px',
+                  padding: '6px 10px',
+                  fontSize: '0.75rem',
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}
+                title="Verify physical Action Card by short code or AI camera scan"
+              >
+                <QrCode size={14} /> VERIFY CODE / SCAN
+              </button>
+              <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}><X size={24} /></button>
+            </div>
           </div>
 
           {/* Body: Physical Placement OR Selection UI */}
@@ -600,8 +636,8 @@ export default function CardActionModal({
               <h2 style={{ fontSize: '1.8rem', color: '#fff', margin: '0 0 16px', fontFamily: 'Orbitron, sans-serif' }}>
                 PHYSICAL PLACEMENT REQUIRED
               </h2>
-              <p style={{ fontSize: '1.1rem', color: 'rgba(255,255,255,0.8)', maxWidth: '400px', margin: '0 auto 40px', lineHeight: '1.5' }}>
-                Place your Character Card on the table to physically validate this move.
+              <p style={{ fontSize: '1.1rem', color: 'rgba(255,255,255,0.8)', maxWidth: '420px', margin: '0 auto 40px', lineHeight: '1.5' }}>
+                Place your physical Character Card in the center of the table, then confirm below. No Character Card scan or QR claim is required for this step.
               </p>
               <button
                 onClick={handlePhysicalPlacementConfirmed}
@@ -1257,6 +1293,21 @@ export default function CardActionModal({
           )}
         </div>
       </div>
+
+      <CardVerifyModal
+        isOpen={showVerifyModal}
+        onClose={() => setShowVerifyModal(false)}
+        mode="action"
+        actionHand={activePlayer.actionCardsHand || []}
+        onConfirmVerifiedCard={({ canonicalCard, matchedHandCard, isInHand }) => {
+          if (isInHand && matchedHandCard) {
+            setErrorMsg(null);
+            handleActionClick(matchedHandCard);
+          } else {
+            setErrorMsg(`Verified ${canonicalCard.code} (${canonicalCard.name}) — not currently in your digital hand. No card was substituted or played.`);
+          }
+        }}
+      />
     </div>
   );
 }

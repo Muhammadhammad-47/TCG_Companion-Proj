@@ -14,6 +14,7 @@ import { DynamicScaleWrapper } from './components/DynamicScaleWrapper.jsx';
 import { CHAT_AVATARS, getViseme, getVisemeFileForChar, preloadCharacterVisemes } from './chatAvatars';
 import { AvatarDropdown } from './components/AvatarDropdown.jsx';
 import { RULES_KNOWLEDGE } from './game/data/rulesKnowledge.js';
+import { extractCardCodeFromText, resolveCanonicalCard } from './game/data/cardRegistry.js';
 import KontrolaArena from './game/kontrola/KontrolaArena.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
 import AdminPage from './pages/admin/AdminPage.jsx';
@@ -574,6 +575,28 @@ export function Chat({ onBack, isOverlay = false }) {
     const qLower = qRaw.toLowerCase();
     const qClean = qLower.replace(/[^a-z0-9\s]/g, ' ').trim();
 
+    // 2b. Canonical Card Code Lookup (A-001..A-048, F-001..F-030)
+    // Never invent an effect for an unassigned code.
+    const detectedCardCode = extractCardCodeFromText(qRaw);
+    if (detectedCardCode) {
+      const resolved = resolveCanonicalCard(detectedCardCode);
+      if (resolved.status === 'ok' && resolved.card) {
+        const c = resolved.card;
+        const lines = [
+          `${c.code} — ${c.name} (${c.pack}${c.type ? ` · ${c.type}` : ''}${c.element ? ` · ${c.element}` : ''})`,
+          c.cardGroup === 'ACTION' ? `Energy Cost: ${c.costET} ET` : `Rarity: ${c.rarity || 'FATE'}`,
+          `Effect: ${c.desc}`
+        ];
+        if (c.requiresPhysicalCharacterPrompt) {
+          lines.push('Physical Verification: Requires placing your physical Character Card in the center of the table and confirming (no Character Card scan or QR claim required).');
+        }
+        return lines.join('\n\n');
+      }
+      if (resolved.status === 'unknown') {
+        return `Card code ${resolved.normalizedCode} is not assigned in the official Chu Yi TCG registry. Please check the code on your card (Action Cards: A-001 to A-048; Fate Cards: F-001 to F-030).`;
+      }
+    }
+
     // 3. Direct Match for Core Rules / How to play
     if (
       /^(what(s|'s| is| are)? (the )?rules?(\s*of the game)?|how (do you|to) play(\s*the game)?|rule(s)? of the game|tell me the rules|game rules)$/i.test(qClean) ||
@@ -774,7 +797,8 @@ export function Chat({ onBack, isOverlay = false }) {
       let finalAns = rawAns;
 
       const apiKey = import.meta.env.VITE_GROQ_API_KEY;
-      if (apiKey && apiKey !== 'undefined' && rawAns && rawAns.length > 280) {
+      const isDirectUnassignedCode = typeof rawAns === 'string' && rawAns.includes('is not assigned in the official Chu Yi TCG registry.');
+      if (apiKey && apiKey !== 'undefined' && rawAns && rawAns.length > 280 && !isDirectUnassignedCode) {
         finalAns = await summarizeWithGroq(query, rawAns, chatHistory);
       }
 

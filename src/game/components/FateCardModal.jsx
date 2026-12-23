@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Sparkles, Target, Dices, AlertTriangle, Shield, Check, Flame, Skull } from 'lucide-react';
 import { getFateCardImageUrl, FATE_CARDS } from '../data/fateCards';
 import { soundFX } from '../utils/audio';
+import CardVerifyModal from './CardVerifyModal';
 
 export default function FateCardModal({
   isOpen,
@@ -23,6 +24,8 @@ export default function FateCardModal({
   const [isRollingDice, setIsRollingDice] = useState(false);
   const [jackpotDice, setJackpotDice] = useState(null);
   const [rollResult, setRollResult] = useState(null);
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState('');
 
   if (!isOpen) return null;
 
@@ -189,6 +192,27 @@ export default function FateCardModal({
             {onDrawFateCard && (
               <button
                 onClick={() => {
+                  soundFX?.playClick?.();
+                  setShowVerifyModal(true);
+                }}
+                style={{
+                  background: 'rgba(0, 240, 255, 0.14)',
+                  border: '1px solid #00f0ff',
+                  color: '#00f0ff',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem',
+                  fontWeight: 'bold',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <Sparkles size={14} /> Verify Code / Scan
+              </button>
+              <button
+                onClick={() => {
                   soundFX?.playDiceRoll?.();
                   onDrawFateCard();
                 }}
@@ -233,6 +257,23 @@ export default function FateCardModal({
             )}
           </div>
         </div>
+
+        {verifyNotice && (
+          <div style={{
+            padding: '10px 18px',
+            background: 'rgba(255, 153, 0, 0.14)',
+            borderBottom: '1px solid rgba(255, 153, 0, 0.45)',
+            color: '#fdba74',
+            fontSize: '0.82rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px'
+          }}>
+            <span>{verifyNotice}</span>
+            <button onClick={() => setVerifyNotice('')} style={{ background: 'none', border: 'none', color: '#fdba74', cursor: 'pointer', fontWeight: 'bold' }}>×</button>
+          </div>
+        )}
 
         {/* Content Body: Left Cards List + Right Detailed Card Visualizer */}
         <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
@@ -545,6 +586,21 @@ export default function FateCardModal({
           </div>
         </div>
       </div>
+
+      <CardVerifyModal
+        isOpen={showVerifyModal}
+        onClose={() => setShowVerifyModal(false)}
+        mode="fate"
+        fateHand={fateCards || []}
+        onConfirmVerifiedCard={({ canonicalCard, matchedHandCard, isInHand }) => {
+          if (isInHand && matchedHandCard) {
+            setVerifyNotice('');
+            handleSelectCard(matchedHandCard);
+          } else {
+            setVerifyNotice(`Verified ${canonicalCard.code} (${canonicalCard.name}) — not currently in your digital Fate hand. No card was substituted or activated.`);
+          }
+        }}
+      />
     </div>
   );
 }

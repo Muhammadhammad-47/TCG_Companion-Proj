@@ -205,6 +205,12 @@ export const RULES_KNOWLEDGE = [
     keywords: ['caution mode', 'single player', 'digital card recovery', 'room code', 'score calculator', 'view only', 'card history', 'forgot card', 'hybrid play'],
     shortAnswer: 'Caution Mode recovers a verified physical/digital card for players who forgot their card, connects to the Host/Captain Score Calculator via Room Code in view-only mode, and syncs live scores and card history.',
     details: 'Single Player - Caution Mode Rules:\n1. Card Verification: System checks your account purchase records / QR card licenses (or PRO VIP All-Access). Verified cards are recovered digitally; unverified accounts cannot enter.\n2. Connect via Room Code: Enter the 6-character Room Code from the Host/Captain Score Calculator HUD.\n3. View-Only Live Score: Your HP, Energy Tokens, Shield, Level, and combined leaderboard update in real-time as calculated by the Host/Captain (view-only).\n4. Synced Card History: All Action Cards, Character Moves, Statuses, and Fate Cards recorded in the Score Calculator sync live into Caution Mode.'
+  },
+  {
+    topic: 'Permanent Card Verification Codes (A-001 to A-048, F-001 to F-030)',
+    keywords: ['card code', 'card codes', 'action card code', 'fate card code', 'a-001', 'a-028', 'a028', 'f-001', 'f001', 'verification code', 'short code', 'sticker code'],
+    shortAnswer: 'Action Cards use permanent codes A-001 to A-027 (Basic) and A-028 to A-048 (Premium). Fate Cards use F-001 to F-030. Enter codes with or without a dash (case-insensitive, e.g., A028 or F001). Gameplay verification is separate from Character Card QR ownership claims.',
+    details: 'Official Chu Yi TCG Card Identification System:\n- Basic Action Cards: A-001 to A-027 (27 card types, 100 copies)\n- Premium Action Cards: A-028 to A-048 (21 card types, 50 copies)\n- Future Action Cards: A-049 onward (never renumber older cards)\n- Fate Cards: F-001 to F-030 (F-001 = No Weakness)\n- Manual entry accepts case-insensitive dashed or undashed codes (A028, a-028, A28, F001, f1).\n- Only Attack X1 (A-005) and Attack X2 (A-006) prompt players to place their physical Character Card in the center of the table (player-confirmed, no QR claim required).\n- Character Card QR codes are strictly for one-time digital ownership claiming and remain separate from gameplay card codes.'
   }
 ];
 

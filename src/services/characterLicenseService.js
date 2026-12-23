@@ -361,6 +361,7 @@ class CharacterLicenseService {
     // Format 3: UNLOCK-[NAME]
     // Format 4: JSON payload {"type": "char_unlock", "char": "..."}
     let targetChar = null;
+    let uniqueCopyToken = null;
 
     if (clean.startsWith('KTRL-CARD-')) {
       const parts = clean.split('-');
@@ -373,6 +374,9 @@ class CharacterLicenseService {
       const parts = clean.split('-');
       if (parts.length >= 3) {
         targetChar = parts[2].toLowerCase();
+        if (parts.length >= 4 && parts.slice(3).join('-').trim()) {
+          uniqueCopyToken = clean;
+        }
       }
     } else if (clean.startsWith('UNLOCK-')) {
       targetChar = clean.replace('UNLOCK-', '').toLowerCase();
@@ -381,6 +385,10 @@ class CharacterLicenseService {
         const parsed = JSON.parse(rawInput);
         if (parsed.char || parsed.characterId) {
           targetChar = (parsed.char || parsed.characterId).toLowerCase();
+        }
+        const tokenField = parsed.qrToken || parsed.token || parsed.copyId;
+        if (tokenField && String(tokenField).trim()) {
+          uniqueCopyToken = String(tokenField).trim().toUpperCase();
         }
       } catch {}
     } else {
@@ -398,6 +406,35 @@ class CharacterLicenseService {
         success: false,
         error: 'Unrecognized QR code or character voucher. Please scan an authentic Kontrolla TCG QR code.'
       };
+    }
+
+    // One-time unique-copy ownership blocking (separate from gameplay A-/F- codes)
+    // Enforced strictly on tokenized Character Card QR codes (e.g., KTRL-CHAR-CHYNAMAN-8892 or JSON token).
+    if (uniqueCopyToken && userId && supabase) {
+      try {
+        const { error: claimError } = await supabase
+          .from('character_card_claims')
+          .insert({
+            qr_token: uniqueCopyToken,
+            character_id: targetChar,
+            claimed_by: userId,
+            claimed_at: new Date().toISOString()
+          });
+
+        if (claimError) {
+          // 23505 = unique_violation (this exact physical card copy was already claimed)
+          if (claimError.code === '23505' || String(claimError.message || '').toLowerCase().includes('duplicate')) {
+            return {
+              success: false,
+              alreadyClaimed: true,
+              error: 'This physical Character Card copy has already been claimed by another account. You may still use it for tabletop gameplay.'
+            };
+          }
+          console.warn('character_card_claims insert warning (non-duplicate):', claimError);
+        }
+      } catch (claimErr) {
+        console.warn('Could not verify unique QR copy claim:', claimErr);
+      }
     }
 
     // Unlock the detected character and their Character Card Deck
