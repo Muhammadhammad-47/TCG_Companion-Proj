@@ -689,12 +689,12 @@ export function Chat({ onBack, isOverlay = false }) {
       scoredParagraphs.sort((a, b) => b.score - a.score);
       const top = scoredParagraphs[0];
       if (top && (top.score >= 2 || (queryTokens.length === 1 && top.matchedTokens === 1 && (/\d|[-_]/.test(queryTokens[0]) || queryTokens[0].length >= 4)))) {
-        const minKeep = Math.max(2, Math.floor(top.score * 0.65));
+        const minKeep = top.score < 2 ? top.score : Math.max(2, Math.floor(top.score * 0.65));
         const combined = scoredParagraphs
           .filter(item => item.score >= minKeep)
           .slice(0, 3)
           .map(item => item.text);
-        return combined.join('\n\n');
+        if (combined.length > 0) return combined.join('\n\n');
       }
     }
 
