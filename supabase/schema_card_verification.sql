@@ -6,8 +6,8 @@
 
 -- 1. CANONICAL CARDS (Shared permanent identifiers: A-001..A-048, F-001..F-030)
 create table if not exists public.canonical_cards (
-  code text primary key,
-  manual_code text not null,
+  code text primary key check (code ~ '^[AF]-[0-9]{3}$'),
+  manual_code text not null check (manual_code ~ '^[AF][0-9]{3}$'),
   card_group text not null check (card_group in ('ACTION', 'FATE')),
   pack text not null check (pack in ('BASIC', 'PREMIUM', 'FATE')),
   name text not null,

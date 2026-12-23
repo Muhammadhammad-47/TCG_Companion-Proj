@@ -1,6 +1,6 @@
 // Shared Physical-to-Digital Card Identification Service — Chu Yi TCG
 // Supports:
-// 1. Short manual code entry (e.g., A028, a-028, A28 -> A-028; F001, f1 -> F-001)
+// 1. Short manual code entry (e.g., A028, a028, A-028 -> A-028; F001, f001, F-001 -> F-001)
 // 2. Pluggable AI camera artwork recognition (default: Groq Vision qwen/qwen3.8-27b)
 //
 // IMPORTANT:

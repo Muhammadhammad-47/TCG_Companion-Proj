@@ -189,35 +189,31 @@ ALL_CANONICAL_CARDS.forEach((card) => {
 });
 
 /**
- * Normalize manual short-code input to canonical printed ID format (e.g. "A028" / "a-028" / "A28" -> "A-028", "f1" -> "F-001").
- * Returns null if input is not a valid Action (A) or Fate (F) code pattern.
+ * Normalize manual short-code input to canonical printed ID format.
+ * Strictly matches the document specification:
+ * - Printed style: "A-028", "F-001" (case-insensitive)
+ * - Manual style:  "A028", "F001"   (case-insensitive, without dash)
+ * Rejects non-3-digit inputs like "A28", "F1", or "A0028".
  */
 export function normalizeCardCode(rawInput) {
   if (typeof rawInput !== 'string') return null;
-  const compact = rawInput.trim().toUpperCase().replace(/[\s-]+/g, '');
-  const match = /^([AF])(\d{1,4})$/.exec(compact);
+  const trimmed = rawInput.trim().toUpperCase();
+  const match = /^([AF])-?(\d{3})$/.exec(trimmed);
   if (!match) return null;
   const [, prefix, digits] = match;
-  const numeric = Number(digits);
-  if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return `${prefix}-${String(numeric).padStart(3, '0')}`;
+  if (Number(digits) <= 0) return null;
+  return `${prefix}-${digits}`;
 }
 
 /**
- * Extract a potential card code token from free-form text (used by the rules chatbot).
- * Avoids false matches on natural English like "roll a 6" or "a 10 HP card" by disallowing
- * plain whitespace between the prefix and digits (only allows "A-6", "A-028", "A028", "A28", "F001", "F1" etc. with >=2 digits when undashed).
+ * Extract an exact canonical card code token from free-form text (used by the rules chatbot).
+ * Matches strictly "A-028" / "A028" / "F-001" / "F001" (case-insensitive, 3 digits).
  */
 export function extractCardCodeFromText(text) {
   if (typeof text !== 'string') return null;
-  const trimmed = text.trim();
-  if (/^[AF]\s*-?\s*\d{1,4}$/i.test(trimmed)) {
-    return normalizeCardCode(trimmed);
-  }
-  const match = /\b([AF])(?:-(\d{1,4})|(\d{2,4}))\b/i.exec(trimmed);
+  const match = /\b([AF])-?(\d{3})\b/i.exec(text.trim());
   if (!match) return null;
-  const digits = match[2] || match[3];
-  return normalizeCardCode(`${match[1]}${digits}`);
+  return normalizeCardCode(`${match[1]}${match[2]}`);
 }
 
 /**
