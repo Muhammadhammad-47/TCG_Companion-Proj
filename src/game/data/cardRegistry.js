@@ -205,13 +205,19 @@ export function normalizeCardCode(rawInput) {
 
 /**
  * Extract a potential card code token from free-form text (used by the rules chatbot).
- * Returns normalized code string (e.g. "A-028") or null.
+ * Avoids false matches on natural English like "roll a 6" or "a 10 HP card" by disallowing
+ * plain whitespace between the prefix and digits (only allows "A-6", "A-028", "A028", "A28", "F001", "F1" etc. with >=2 digits when undashed).
  */
 export function extractCardCodeFromText(text) {
   if (typeof text !== 'string') return null;
-  const match = /\b([AF])\s*-?\s*(\d{1,4})\b/i.exec(text);
+  const trimmed = text.trim();
+  if (/^[AF]\s*-?\s*\d{1,4}$/i.test(trimmed)) {
+    return normalizeCardCode(trimmed);
+  }
+  const match = /\b([AF])(?:-(\d{1,4})|(\d{2,4}))\b/i.exec(trimmed);
   if (!match) return null;
-  return normalizeCardCode(`${match[1]}${match[2]}`);
+  const digits = match[2] || match[3];
+  return normalizeCardCode(`${match[1]}${digits}`);
 }
 
 /**

@@ -199,7 +199,8 @@ export default function CardVerifyModal({
         zIndex: 1000000,
         padding: '16px'
       }}
-      onClick={() => {
+      onClick={(e) => {
+        e.stopPropagation();
         stopCamera();
         onClose?.();
       }}
