@@ -1,34 +1,35 @@
 FATE CARD %,,,,,,
 ,,,,,,
-FATE CARD #,,,,,TYPE:,# OF CARDS
-1,,,,,COMMON,5
-2,,,,,SECRET RARE,1
-3,,,,,SECRET RARE,1
-4,,,,,RARE,4
-5,,,,,ULTRA RARE,2
-6,,,,,ULTRA RARE,2
-7,,,,,SECRET RARE,1
-8,,,,,COMMON,5
-9,,,,,SUPER RARE,3
-10,,,,,ULTRA RARE,2
-11,,,,,COMMON,5
-12,,,,,ULTRA RARE,1
-13,,,,,SECRET RARE,1
-14,,,,,SECRET RARE,1
-15,,,,,SECRET RARE,1
-16,,,,,SECRET RARE,1
-17,,,,,SECRET RARE,1
-18,,,,,SECRET RARE,1
-19,,,,,SECRET RARE,1
-20,,,,,SECRET RARE,1
-21,,,,,SECRET RARE,1
-22,,,,,SECRET RARE,1
-23,,,,,SECRET RARE,1
-24,,,,,SECRET RARE,1
-25,,,,,SECRET RARE,1
-26,,,,,SECRET RARE,1
-27,,,,,SECRET RARE,1
-28,,,,,SECRET RARE,1
-29,,,,,SECRET RARE,1
-30,,,,,SECRET RARE,1
-TOTAL:,,,,50,,50
+FATE CARD #,TITLE:,DESCRIPTION:,CODE,,TYPE:,# OF CARDS
+1,No Weakness,No Weakness Shield,F-001,,COMMON,4
+2,Level Up,Pick Out a Vitality Gain Card V10,F-002,,COMMON,6
+3,Power Steal,Choose any opponent & steal their Power,F-003,,UNCOMMON,3
+4,Zombie,Affected opponent will turn into a Zombie,F-004,,RARE,2
+5,Choose Your Fate:,The dice decide. Roll to see if you resist or fall under a Kontrol attck,F-005,,COMMON,5
+6,Poisoned,Receive 2 Poison card.,F-006,,SECRET RARE,1
+7,Robbed,3 Energy Token has been stolen,F-007,,SECRET RARE,1
+8,Instant Death,You died in this round,F-008,,RARE,2
+9,Speed Up,Speed Up - Increse your Retreat speed by 1 point,F-009,,UNCOMMON,3
+10,50/50,Remove half of Action Cards for 3 turns,F-010,,RARE,2
+11,CAN'T HEAL,Must roll doubles to activate any healing card for 3 turns,F-011,,SECRET RARE,1
+12,No Kontrol,Affected opponents can not use Kontrol Cards entire game,F-012,,SECRET RARE,1
+13,CAN'T REPLENISH,Can not replenish Action or Character Cards for 2 turns,F-013,,SECRET RARE,1
+14,CAN'T LEVEL UP,Affected can not level up until all four turns has been completed,F-014,,SECRET RARE,1
+15,STEAL YOUR FATE:,Randomly take 1 Action Card from your opponent's hand.,F-015,,SECRET RARE,1
+16,DECK WIPEOUT,Affected opponents must discard all Character Cards in deck and can not relenish Action cards,F-016,,SECRET RARE,1
+17,FATE SWAP,Swap your current HP with your opponent's HP.,F-017,,SECRET RARE,1
+18,PHONE,Every time phone goes off you lose -10 HP,F-018,,SECRET RARE,1
+19,SUCKER,Card pulls you -20 HP while all opponents receive +20 HP,F-019,,SECRET RARE,1
+20,IMMORTAL,"Player recieves 0 damage from all attacks for 2 turn. On your 3rd turn, if your defense fail, lose 50% of you HP",F-020,,SECRET RARE,1
+21,NO BLITZ,Affected opponents can not use Blitz Cards for the entirely of the game,F-021,,SECRET RARE,1
+22,DECK WIPE,Affected opponent must remove half of their Actions Card from hands and cannot replenish Action Cards for 3 turns.,F-022,,SECRET RARE,1
+23,JACKPOT,Roll 3 dice. If all 3 match immediatley gain 3 Energy Tokens,F-023,,SECRET RARE,1
+24,LUCKY STRIKE,"On your next attack you automatically win the battle. This exclues Super, Kontrol, and Blitz Attacks",F-024,,SECRET RARE,1
+25,DISASTER,Every active character/player -20 HP including yourself,F-025,,SECRET RARE,1
+26,YOUR LUCK, You must reroll your next attack or defense roll,F-026,,SECRET RARE,1
+27,FATE ROLL,Roll 1 die. 1-2 lose 20 HP/ 3-4 Recover 20 HP/5-6 Receive 1 Energy Token,F-027,,SECRET RARE,1
+28,BAD LUCK,Your opponent must reroll their next attack roll.,F-028,,SECRET RARE,1
+29,POISON,Receive one Poison Card,F-029,,SECRET RARE,1
+30,ROBBED,You have been robbed. 2 energy tokens have been stolen,F-030,,SECRET RARE,1
+,,,,,,
+TOTAL:,,,,50,,49
