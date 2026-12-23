@@ -805,20 +805,24 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
       break;
     }
     case 4: {
-      if (target) {
-        target.poisonCards = (target.poisonCards || 0) + 1;
-        target.hp = Math.max(0, (target.hp || 0) - 10);
-        nextPlayers[targetIdx] = checkZombieStatus(target);
-        effectLog += ` ${target.name} took -10 HP & +1 Poison!`;
+      const poisonedIdx = target ? targetIdx : actorIdx;
+      const poisoned = nextPlayers[poisonedIdx];
+      if (poisoned) {
+        poisoned.poisonCards = (poisoned.poisonCards || 0) + 1;
+        poisoned.hp = Math.max(0, (poisoned.hp || 0) - 10);
+        nextPlayers[poisonedIdx] = checkZombieStatus(poisoned);
+        effectLog += ` ${poisoned.name} took -10 HP & +1 Poison!`;
       }
       break;
     }
     case 5: {
-      if (target) {
-        target.poisonCards = (target.poisonCards || 0) + 2;
-        target.hp = Math.max(0, (target.hp || 0) - 20);
-        nextPlayers[targetIdx] = checkZombieStatus(target);
-        effectLog += ` ${target.name} took -20 HP & +2 Poison!`;
+      const poisonedIdx = target ? targetIdx : actorIdx;
+      const poisoned = nextPlayers[poisonedIdx];
+      if (poisoned) {
+        poisoned.poisonCards = (poisoned.poisonCards || 0) + 2;
+        poisoned.hp = Math.max(0, (poisoned.hp || 0) - 20);
+        nextPlayers[poisonedIdx] = checkZombieStatus(poisoned);
+        effectLog += ` ${poisoned.name} took -20 HP & +2 Poison!`;
       }
       break;
     }
@@ -828,6 +832,10 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
         target.energyTokens = Math.max(0, (target.energyTokens || 0) - stolen);
         actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + stolen);
         effectLog += ` Stole ${stolen} ET from ${target.name}!`;
+      } else {
+        const lost = Math.min(actor.energyTokens || 0, 2);
+        actor.energyTokens = Math.max(0, (actor.energyTokens || 0) - lost);
+        effectLog += ` ${actor.name} lost ${lost} ET!`;
       }
       break;
     }
@@ -837,6 +845,10 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
         target.energyTokens = Math.max(0, (target.energyTokens || 0) - stolen);
         actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + stolen);
         effectLog += ` Stole ${stolen} ET from ${target.name}!`;
+      } else {
+        const lost = Math.min(actor.energyTokens || 0, 3);
+        actor.energyTokens = Math.max(0, (actor.energyTokens || 0) - lost);
+        effectLog += ` ${actor.name} lost ${lost} ET!`;
       }
       break;
     }

@@ -3267,10 +3267,10 @@ export default function KontrolaArena() {
         const { actorId, card, targetId: rawTargetId, rollData } = payload;
         const targetId = card?.targetRequired ? rawTargetId : null;
         const nextState = {
-          ...currentState,
-          characterStates: { ...(currentState.characterStates || {}) },
-          hands: { ...(currentState.hands || {}) },
-          fateHands: { ...(currentState.fateHands || {}) }
+          ...state,
+          characterStates: { ...(state.characterStates || {}) },
+          hands: { ...(state.hands || {}) },
+          fateHands: { ...(state.fateHands || {}) }
         };
         const pHand = [...(nextState.fateHands[actorId] || [])];
         const cardIndex = pHand.findIndex(c => c.instanceId === card.instanceId || c.cardNumber === card.cardNumber);
@@ -3314,24 +3314,36 @@ export default function KontrolaArena() {
               effectLog += ` ${targetName} removed half their hand!`;
             }
             break;
-          case 4:
-            if (targetChar) {
-              targetChar.poisonCount = (targetChar.poisonCount || 0) + 1;
-              effectLog += ` ${targetName} received Poison X1!`;
+          case 4: {
+            const poisonedChar = targetChar || actorChar;
+            const poisonedName = targetChar ? targetName : actorName;
+            if (poisonedChar) {
+              poisonedChar.poisonCount = (poisonedChar.poisonCount || 0) + 1;
+              poisonedChar.hp = Math.max(0, (poisonedChar.hp || 0) - 10);
+              effectLog += ` ${poisonedName} received Poison X1 (-10 HP, Poison: ${poisonedChar.poisonCount})!`;
             }
             break;
-          case 5:
-            if (targetChar) {
-              targetChar.poisonCount = (targetChar.poisonCount || 0) + 2;
-              effectLog += ` ${targetName} received Poison X2!`;
+          }
+          case 5: {
+            const poisonedChar = targetChar || actorChar;
+            const poisonedName = targetChar ? targetName : actorName;
+            if (poisonedChar) {
+              poisonedChar.poisonCount = (poisonedChar.poisonCount || 0) + 2;
+              poisonedChar.hp = Math.max(0, (poisonedChar.hp || 0) - 20);
+              effectLog += ` ${poisonedName} received Poison X2 (-20 HP, Poison: ${poisonedChar.poisonCount})!`;
             }
             break;
+          }
           case 6:
             if (targetChar && actorChar) {
               const stolen = Math.min(targetChar.energyTokens || 0, 2);
               targetChar.energyTokens = Math.max(0, (targetChar.energyTokens || 0) - stolen);
               actorChar.energyTokens = (actorChar.energyTokens || 0) + stolen;
               effectLog += ` Stole ${stolen} Energy Tokens from ${targetName}!`;
+            } else if (actorChar) {
+              const lost = Math.min(actorChar.energyTokens || 0, 2);
+              actorChar.energyTokens = Math.max(0, (actorChar.energyTokens || 0) - lost);
+              effectLog += ` ${actorName} lost ${lost} Energy Tokens!`;
             }
             break;
           case 7:
@@ -3340,6 +3352,10 @@ export default function KontrolaArena() {
               targetChar.energyTokens = Math.max(0, (targetChar.energyTokens || 0) - stolen);
               actorChar.energyTokens = (actorChar.energyTokens || 0) + stolen;
               effectLog += ` Stole ${stolen} Energy Tokens from ${targetName}!`;
+            } else if (actorChar) {
+              const lost = Math.min(actorChar.energyTokens || 0, 3);
+              actorChar.energyTokens = Math.max(0, (actorChar.energyTokens || 0) - lost);
+              effectLog += ` ${actorName} lost ${lost} Energy Tokens!`;
             }
             break;
           case 8:
