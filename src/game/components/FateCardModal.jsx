@@ -189,28 +189,28 @@ export default function FateCardModal({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              onClick={() => {
+                soundFX?.playClick?.();
+                setShowVerifyModal(true);
+              }}
+              style={{
+                background: 'rgba(0, 240, 255, 0.14)',
+                border: '1px solid #00f0ff',
+                color: '#00f0ff',
+                padding: '6px 12px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontSize: '0.8rem',
+                fontWeight: 'bold',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <Sparkles size={14} /> Verify Code / Scan
+            </button>
             {onDrawFateCard && (
-              <button
-                onClick={() => {
-                  soundFX?.playClick?.();
-                  setShowVerifyModal(true);
-                }}
-                style={{
-                  background: 'rgba(0, 240, 255, 0.14)',
-                  border: '1px solid #00f0ff',
-                  color: '#00f0ff',
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  fontSize: '0.8rem',
-                  fontWeight: 'bold',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                <Sparkles size={14} /> Verify Code / Scan
-              </button>
               <button
                 onClick={() => {
                   soundFX?.playDiceRoll?.();
