@@ -295,7 +295,7 @@ export function resolveCanonicalCard(rawInput) {
       status: 'invalid',
       normalizedCode: null,
       card: null,
-      error: 'Invalid code format. Enter the exact uppercase dashed code (e.g., A-028 or F-001). Case-sensitive; dash is required.'
+      error: 'Invalid code format. Enter the exact uppercase dashed card code (case-sensitive; dash is required).'
     };
   }
 
