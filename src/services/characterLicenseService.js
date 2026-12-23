@@ -431,9 +431,17 @@ class CharacterLicenseService {
             };
           }
           console.warn('character_card_claims insert warning (non-duplicate):', claimError);
+          return {
+            success: false,
+            error: 'Could not verify one-time Character Card ownership claim. Please check your connection and try again.'
+          };
         }
       } catch (claimErr) {
         console.warn('Could not verify unique QR copy claim:', claimErr);
+        return {
+          success: false,
+          error: 'Could not verify one-time Character Card ownership claim. Please check your connection and try again.'
+        };
       }
     }
 
