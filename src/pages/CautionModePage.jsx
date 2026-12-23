@@ -1866,16 +1866,41 @@ export default function CautionModePage() {
               {matchedPlayer && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <button
-                    className="caution-secondary-btn"
-                    onClick={() => setShowCardZoneModal(true)}
-                    style={{ borderColor: '#00f0ff', color: '#00f0ff', justifyContent: 'center' }}
+                    className="caution-cta-btn"
+                    onClick={() => {
+                      soundFX?.playMenuSelect?.();
+                      if (isMyTurn && !matchedPlayer.turnActionCompleted) {
+                        setShowCardActionModal(true);
+                      } else {
+                        setShowCardZoneModal(true);
+                      }
+                    }}
+                    style={{
+                      background: 'linear-gradient(90deg, #FBC80D 0%, #00f0ff 100%)',
+                      color: '#03060f',
+                      padding: '12px 16px',
+                      fontSize: '0.96rem',
+                      fontWeight: '900',
+                      letterSpacing: '0.6px',
+                      boxShadow: '0 0 20px rgba(0, 240, 255, 0.35), 0 4px 14px rgba(251, 200, 13, 0.35)',
+                      justifyContent: 'center'
+                    }}
                   >
-                    <span>🃏 ACTION CARDS ({matchedPlayer.actionCardsHand?.length || 0})</span>
+                    <Swords size={17} />
+                    <span>USE ACTION CARD ({matchedPlayer.actionCardsHand?.length || 0})</span>
                   </button>
                   <button
                     className="caution-secondary-btn"
                     onClick={() => setIsFateCardModalOpen(true)}
-                    style={{ borderColor: '#a855f7', color: '#d8b4fe', justifyContent: 'center' }}
+                    style={{
+                      borderColor: '#c084fc',
+                      background: 'rgba(168, 85, 247, 0.16)',
+                      color: '#e9d5ff',
+                      padding: '12px 16px',
+                      fontSize: '0.92rem',
+                      fontWeight: '800',
+                      justifyContent: 'center'
+                    }}
                   >
                     <span>✨ FATE CARDS ({matchedPlayer.fateCardsHand?.length || 0})</span>
                   </button>

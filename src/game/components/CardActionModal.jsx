@@ -613,17 +613,19 @@ export default function CardActionModal({
                   setShowVerifyModal(true);
                 }}
                 style={{
-                  background: 'rgba(0, 240, 255, 0.14)',
-                  border: '1px solid #00f0ff',
-                  color: '#00f0ff',
-                  borderRadius: '8px',
-                  padding: '6px 10px',
-                  fontSize: '0.75rem',
-                  fontWeight: 'bold',
+                  background: 'linear-gradient(90deg, rgba(0, 240, 255, 0.28), rgba(251, 200, 13, 0.22))',
+                  border: '1.5px solid #00f0ff',
+                  color: '#fff',
+                  borderRadius: '10px',
+                  padding: '8px 14px',
+                  fontSize: '0.8rem',
+                  fontWeight: '900',
+                  letterSpacing: '0.4px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '5px'
+                  gap: '6px',
+                  boxShadow: '0 0 14px rgba(0, 240, 255, 0.35)'
                 }}
                 title="Verify physical Action Card by short code or AI camera scan"
               >
