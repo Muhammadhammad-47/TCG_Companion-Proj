@@ -3,7 +3,6 @@ import { soundFX } from '../utils/audio';
 import { Dices, Shield, Swords, Check, Zap, X, Sparkles, AlertCircle, Clock, Eye, RotateCcw } from 'lucide-react';
 import { getCardGraphicUrl, getCharacterAttackGraphicUrl } from './kontrolaAssets';
 import { KONTROLA_CHARACTERS, isValidDefenseCard, hasPoisonWeakness } from './KontrolaEngine';
-import CardVFXWrapper from './vfx/CardVFXWrapper';
 
 // Helper to draw authentic dice face texture matching ThreeDiceArena.jsx exactly
 function drawDiceFaceToCanvas(canvas, value, theme) {
@@ -1023,14 +1022,7 @@ export default function KontrolaDiceRoller({
           >
             ⚔️ {attackSelectionName || resolvedCardName || 'ATTACK CLASH'}
           </div>
-          <CardVFXWrapper
-            cardName={resolvedCardName || attackSelectionName}
-            isOvercharged={isAttackerRolling || isDefenderRolling}
-            isFlashing={phase === 'resolved'}
-            isClashing={isAttackerRolling || isDefenderRolling}
-            enable3DTilt={true}
-            showSigil={false}
-            hasFlare={false}
+          <div
             style={{
               width: '200px',
               height: '280px',
@@ -1045,7 +1037,7 @@ export default function KontrolaDiceRoller({
               alt={resolvedCardName || 'Combat Action'}
               style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }}
             />
-          </CardVFXWrapper>
+          </div>
           <div
             style={{
               marginTop: '10px',
@@ -1191,12 +1183,7 @@ export default function KontrolaDiceRoller({
               )}
               {activeDefenseCard && (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '12px' }}>
-                  <CardVFXWrapper
-                    cardName={typeof activeDefenseCard === 'string' ? activeDefenseCard : activeDefenseCard.name}
-                    isOvercharged={isAttackerRolling || isDefenderRolling}
-                    isFlashing={phase === 'resolved'}
-                    isClashing={isAttackerRolling || isDefenderRolling}
-                    enable3DTilt={true}
+                  <div
                     style={{
                       width: '110px',
                       height: '154px',
@@ -1211,7 +1198,7 @@ export default function KontrolaDiceRoller({
                       alt="Defense Card"
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
-                  </CardVFXWrapper>
+                  </div>
                   <div style={{ fontSize: '0.82rem', fontWeight: 'bold', color: 'var(--neon-cyan)', background: 'rgba(0, 240, 255, 0.12)', border: '1px solid rgba(0, 240, 255, 0.4)', borderRadius: '6px', padding: '3px 8px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                     <Shield size={14} />
                     <span>DEFENSE: {typeof activeDefenseCard === 'string' ? activeDefenseCard : (activeDefenseCard?.name || '')}</span>
