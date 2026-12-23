@@ -355,17 +355,17 @@ export default function CardVerifyModal({
         {activeTab === 'manual' && (
           <form onSubmit={handleManualLookup} style={{ marginBottom: '14px' }}>
             <label style={{ display: 'block', fontSize: '0.78rem', color: 'rgba(255,255,255,0.72)', marginBottom: '6px' }}>
-              Enter printed code (case-insensitive, dash optional — e.g. <strong>A028</strong>, <strong>A-028</strong>, <strong>F001</strong>)
+              Enter exact printed code (case-sensitive, dash required — e.g. <strong>A-028</strong>, <strong>F-001</strong>)
             </label>
             <div style={{ display: 'flex', gap: '8px' }}>
               <input
                 type="text"
                 value={manualCode}
                 onChange={(e) => {
-                  setManualCode(e.target.value.toUpperCase());
+                  setManualCode(e.target.value);
                   if (result) setResult(null);
                 }}
-                placeholder={mode === 'fate' ? 'F001' : 'A028'}
+                placeholder={mode === 'fate' ? 'F-001' : 'A-028'}
                 autoFocus
                 style={{
                   flex: 1,

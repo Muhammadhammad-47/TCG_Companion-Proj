@@ -252,15 +252,13 @@ export async function hydrateCanonicalCardsFromSupabase(supabaseClient) {
 
 /**
  * Normalize manual short-code input to canonical printed ID format.
- * Strictly matches the document specification:
- * - Printed style: "A-028", "F-001" (case-insensitive)
- * - Manual style:  "A028", "F001"   (case-insensitive, without dash)
- * Rejects non-3-digit inputs like "A28", "F1", or "A0028".
+ * Strict mode: case-sensitive uppercase and dash required ("A-028", "F-001").
+ * Rejects lowercase ("a-028"), undashed ("A028"), and non-3-digit inputs ("A28", "A-000").
  */
 export function normalizeCardCode(rawInput) {
   if (typeof rawInput !== 'string') return null;
-  const trimmed = rawInput.trim().toUpperCase();
-  const match = /^([AF])-?(\d{3})$/.exec(trimmed);
+  const trimmed = rawInput.trim();
+  const match = /^([AF])-(\d{3})$/.exec(trimmed);
   if (!match) return null;
   const [, prefix, digits] = match;
   if (Number(digits) <= 0) return null;
@@ -268,18 +266,18 @@ export function normalizeCardCode(rawInput) {
 }
 
 /**
- * Detect a raw 3-digit card code token from free-form text (including invalid zero codes like A-000).
+ * Detect a raw 3-digit dashed uppercase card code token from free-form text (including invalid zero codes like A-000).
  */
 export function detectRawCardCodeToken(text) {
   if (typeof text !== 'string') return null;
-  const match = /\b([AF])-?(\d{3})\b/i.exec(text.trim());
+  const match = /\b([AF])-(\d{3})\b/.exec(text.trim());
   if (!match) return null;
-  return `${match[1].toUpperCase()}-${match[2]}`;
+  return `${match[1]}-${match[2]}`;
 }
 
 /**
  * Extract an exact canonical card code token from free-form text (used by the rules chatbot).
- * Matches strictly "A-028" / "A028" / "F-001" / "F001" (case-insensitive, 3 digits).
+ * Matches strictly "A-028" / "F-001" (case-sensitive, dash required, 3 digits).
  */
 export function extractCardCodeFromText(text) {
   const raw = detectRawCardCodeToken(text);
@@ -297,7 +295,7 @@ export function resolveCanonicalCard(rawInput) {
       status: 'invalid',
       normalizedCode: null,
       card: null,
-      error: 'Invalid code format. Enter an Action code (e.g., A028 or A-028) or Fate code (e.g., F001 or F-001).'
+      error: 'Invalid code format. Enter the exact uppercase dashed code (e.g., A-028 or F-001). Case-sensitive; dash is required.'
     };
   }
 
