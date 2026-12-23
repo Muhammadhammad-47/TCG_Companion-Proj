@@ -12,7 +12,7 @@ export const FATE_CARDS = [
     cardNumber: 1,
     title: 'Vitality Extraction',
     rarity: 'Common',
-    deckCopies: 5,
+    deckCopies: 0, // Legacy duplicate of #18 (Level Up / F-002); kept for backward compatibility
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 1.png',
     desc: 'Pick out a Vitality Gain Card V10 from the Action Card.',
     effectType: 'HEAL_DRAW',
@@ -37,7 +37,7 @@ export const FATE_CARDS = [
     cardNumber: 3,
     title: 'Blitz Seal',
     rarity: 'Secret Rare',
-    deckCopies: 1,
+    deckCopies: 0, // Legacy duplicate of #20 (NO BLITZ / F-021); kept for backward compatibility
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 3.png',
     desc: 'Affected opponent cannot use Blitz Card for the entirety of the game.',
     effectType: 'RESTRICTION',
@@ -48,9 +48,9 @@ export const FATE_CARDS = [
   {
     id: 'fate_4',
     cardNumber: 4,
-    title: 'Poison Infection X1',
-    rarity: 'Rare',
-    deckCopies: 4,
+    title: 'POISON',
+    rarity: 'Secret Rare',
+    deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 4.png',
     desc: 'You have been poisoned. Receive one Poison Card.',
     effectType: 'STATUS',
@@ -60,9 +60,9 @@ export const FATE_CARDS = [
   {
     id: 'fate_5',
     cardNumber: 5,
-    title: 'Poison Infection X2',
-    rarity: 'Ultra Rare',
-    deckCopies: 2,
+    title: 'Poisoned',
+    rarity: 'Secret Rare',
+    deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 5.png',
     desc: 'You have been poisoned. Receive two Poison Card.',
     effectType: 'STATUS',
@@ -72,9 +72,9 @@ export const FATE_CARDS = [
   {
     id: 'fate_6',
     cardNumber: 6,
-    title: 'Robbed 2 ET',
-    rarity: 'Ultra Rare',
-    deckCopies: 2,
+    title: 'ROBBED',
+    rarity: 'Secret Rare',
+    deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 6.png',
     desc: 'You have been robbed. Two energy tokens have been stolen.',
     effectType: 'THEFT',
@@ -84,7 +84,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_7',
     cardNumber: 7,
-    title: 'Robbed 3 ET',
+    title: 'Robbed',
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 7.png',
@@ -96,9 +96,9 @@ export const FATE_CARDS = [
   {
     id: 'fate_8',
     cardNumber: 8,
-    title: 'No Weakness Shield',
+    title: 'No Weakness',
     rarity: 'Common',
-    deckCopies: 5,
+    deckCopies: 4,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 8.png',
     desc: 'No Weakness Shield.',
     effectType: 'BUFF',
@@ -109,7 +109,7 @@ export const FATE_CARDS = [
     id: 'fate_9',
     cardNumber: 9,
     title: 'Speed Up',
-    rarity: 'Super Rare',
+    rarity: 'Uncommon',
     deckCopies: 3,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 9.png',
     desc: 'Speed Up - Increase your Retreat speed by 1 point.',
@@ -120,9 +120,9 @@ export const FATE_CARDS = [
   {
     id: 'fate_10',
     cardNumber: 10,
-    title: 'Fate Swap',
-    rarity: 'Ultra Rare',
-    deckCopies: 2,
+    title: 'FATE SWAP',
+    rarity: 'Secret Rare',
+    deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 10.png',
     desc: 'FATE SWAP: Swap your current HP with your opponent\'s HP.',
     effectType: 'CHAOS',
@@ -133,9 +133,9 @@ export const FATE_CARDS = [
   {
     id: 'fate_11',
     cardNumber: 11,
-    title: 'Fate Roll',
-    rarity: 'Common',
-    deckCopies: 5,
+    title: 'FATE ROLL',
+    rarity: 'Secret Rare',
+    deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 11.png',
     desc: 'FATE ROLL: Roll 1 die. 1-2 lose 20 HP/ 3-4 Recover 20 HP/ 5-6 Receive one Energy Token.',
     effectType: 'CHAOS',
@@ -145,8 +145,8 @@ export const FATE_CARDS = [
   {
     id: 'fate_12',
     cardNumber: 12,
-    title: 'Lucky Strike',
-    rarity: 'Ultra Rare',
+    title: 'LUCKY STRIKE',
+    rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 12.png',
     desc: 'LUCKY STRIKE: On your next attack you automatically win the battle. This excludes Super, Kontrol, and Blitz Attacks.',
@@ -206,7 +206,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_17',
     cardNumber: 17,
-    title: 'Steal Your Fate',
+    title: 'STEAL YOUR FATE:',
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 17.png',
@@ -220,8 +220,8 @@ export const FATE_CARDS = [
     id: 'fate_18',
     cardNumber: 18,
     title: 'Level Up',
-    rarity: 'Secret Rare',
-    deckCopies: 1,
+    rarity: 'Common',
+    deckCopies: 6,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 18.png',
     desc: 'LEVEL UP: Pick out a Vitality Gain Card V10 from the Action Card.',
     effectType: 'HEAL_DRAW',
@@ -232,8 +232,8 @@ export const FATE_CARDS = [
     id: 'fate_19',
     cardNumber: 19,
     title: '50/50',
-    rarity: 'Secret Rare',
-    deckCopies: 1,
+    rarity: 'Rare',
+    deckCopies: 2,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 19.png',
     desc: '50/50: Affected opponent must remove half of their Actions Card from hands and can not replenish Action Cards for three turns.',
     effectType: 'DEBUFF_LOCK',
@@ -244,7 +244,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_20',
     cardNumber: 20,
-    title: 'Blitz Ban',
+    title: 'NO BLITZ',
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 20.png',
@@ -257,7 +257,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_21',
     cardNumber: 21,
-    title: 'Kontrol Ban',
+    title: 'No Kontrol',
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 21.png',
@@ -270,7 +270,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_22',
     cardNumber: 22,
-    title: 'Level Freeze',
+    title: "CAN'T LEVEL UP",
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 22.png',
@@ -283,7 +283,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_23',
     cardNumber: 23,
-    title: 'Phone Penalty',
+    title: 'PHONE',
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 23.png',
@@ -296,9 +296,9 @@ export const FATE_CARDS = [
   {
     id: 'fate_24',
     cardNumber: 24,
-    title: 'Zombie Curse',
-    rarity: 'Secret Rare',
-    deckCopies: 1,
+    title: 'Zombie',
+    rarity: 'Rare',
+    deckCopies: 2,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 24.png',
     desc: 'Affected opponent will turn to a Zombie and will not be able to return to normal mode the entire game.',
     effectType: 'CURSE',
@@ -310,8 +310,8 @@ export const FATE_CARDS = [
     id: 'fate_25',
     cardNumber: 25,
     title: 'Instant Death',
-    rarity: 'Secret Rare',
-    deckCopies: 1,
+    rarity: 'Rare',
+    deckCopies: 2,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 25.png',
     desc: 'INSTANT DEATH: "You fucked up dumb ass" Game over for you! For Adult Use only',
     effectType: 'FATAL',
@@ -321,7 +321,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_26',
     cardNumber: 26,
-    title: 'Reverse Siphon',
+    title: 'SUCKER',
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 26.png',
@@ -333,7 +333,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_27',
     cardNumber: 27,
-    title: 'Deck Lockout',
+    title: "CAN'T REPLENISH",
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 27.png',
@@ -346,7 +346,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_28',
     cardNumber: 28,
-    title: 'Deck Wipeout',
+    title: 'DECK WIPEOUT',
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 28.png',
@@ -359,9 +359,9 @@ export const FATE_CARDS = [
   {
     id: 'fate_29',
     cardNumber: 29,
-    title: 'Power / Level Steal',
-    rarity: 'Secret Rare',
-    deckCopies: 1,
+    title: 'Power Steal',
+    rarity: 'Uncommon',
+    deckCopies: 3,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 29.png',
     desc: 'Choose any opponent and steal their power (HP/Level). The affected opponent will revert to your level for 3 turns.',
     effectType: 'THEFT',
@@ -372,7 +372,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_30',
     cardNumber: 30,
-    title: 'Healing Lock',
+    title: "CAN'T HEAL",
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 30.png',
@@ -385,7 +385,7 @@ export const FATE_CARDS = [
   {
     id: 'fate_31',
     cardNumber: 31,
-    title: 'Immortal',
+    title: 'IMMORTAL',
     rarity: 'Secret Rare',
     deckCopies: 1,
     image: 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 31.png',
@@ -393,6 +393,18 @@ export const FATE_CARDS = [
     effectType: 'INVULNERABILITY',
     isInstant: false,
     summary: 'Total damage immunity for 2 turns; 50% HP risk on turn 3 if defense fails.'
+  },
+  {
+    id: 'fate_32',
+    cardNumber: 32,
+    title: 'Choose Your Fate:',
+    rarity: 'Common',
+    deckCopies: 0, // Pending artwork & Kontrol-resist dice handler before enabling in live Fate deck (Brief §8)
+    image: null,
+    desc: 'The dice decide. Roll to see if you resist or fall under a Kontrol attack.',
+    effectType: 'KONTROL_RESIST',
+    isInstant: false,
+    summary: 'Roll dice to determine whether you resist or fall under a Kontrol attack.'
   }
 ];
 
@@ -402,11 +414,11 @@ export function getFateCardImageUrl(cardOrImage) {
   return getAssetUrl(path || 'Kontrolla_Data/Graphics/FATE CARDS/FATE CARD 1.png');
 }
 
-// Generate the 50-card official Fate Deck per FATE CARD % - Sheet1.csv
+// Generate the active Fate Deck (44 implemented copies + 5 pending F-005 copies when #32 is enabled)
 export function generateFateDeck() {
   const deck = [];
   FATE_CARDS.forEach(card => {
-    const copies = card.deckCopies || 1;
+    const copies = card.deckCopies ?? 1;
     for (let i = 0; i < copies; i++) {
       deck.push({
         ...card,

@@ -741,7 +741,7 @@ export default function CautionModePage() {
     soundFX?.playPowerUp?.();
     const updatedPlayers = roomPlayers.map(p => (
       String(p.id) === String(matchedPlayer.id)
-        ? { ...p, energyTokens: Math.min(10, (p.energyTokens || 0) + 1), claimedTurnET: true }
+        ? { ...p, energyTokens: (p.energyTokens || 0) + 1, claimedTurnET: true }
         : p
     ));
     const newLog = {

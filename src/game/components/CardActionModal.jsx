@@ -64,7 +64,13 @@ export default function CardActionModal({
     currentActionUpper.includes('BACK STAB') ||
     currentActionUpper.includes('VAMPIRE') ||
     currentActionUpper.includes('DRAIN');
-  const isAttackPlay = (isAttackAction || isZombie) && !isStandaloneElementalCard;
+  const isNonAttackUtilityCard = Boolean(
+    currentAction && (
+      ['HEAL', 'DEFENSE', 'SHIELD', 'VITALITY', 'STATUS', 'TACTICAL', 'OTHER', 'OTHERS'].includes(currentAction.type) ||
+      ['HEAL', 'DEFENCE', 'DEFENSE', 'SHIELD', 'ANTIDOTE', 'FREEZE', 'SLEEPY', 'VITALITY', 'RETREAT', 'REVIVE', 'VISION', 'X-CHANGE', 'ABANDON', 'SOUL ALLIANCE', 'TIME MACHINE'].some((kw) => currentActionUpper.includes(kw))
+    )
+  );
+  const isAttackPlay = (isAttackAction || (isZombie && !isNonAttackUtilityCard)) && !isStandaloneElementalCard;
   const totalETCost = isAttackPlay ? ((currentAction?.costET || 0) + (currentMove?.costET || 0)) : (currentAction?.costET || 0);
 
   const selectableTargets = allPlayers.filter(p => {
@@ -183,7 +189,7 @@ export default function CardActionModal({
     const actionNameUpper = (currentAction?.name || '').toUpperCase();
     const isHostileAction = currentAction.category === 'Attack' ||
       currentAction.type === 'ATTACK' ||
-      isZombie ||
+      (isZombie && !isNonAttackUtilityCard) ||
       ['POISON', 'SLEEPY', 'FREEZE', 'KONTROL', 'DRAIN', 'VAMPIRE'].some(kw => actionNameUpper.includes(kw));
     const isTargetAlly = Boolean(
       targetPlayer && (
@@ -197,7 +203,7 @@ export default function CardActionModal({
     }
 
     // Handle Attacks
-    if (currentAction.category === 'Attack' || currentAction.type === 'ATTACK' || isZombie || currentAction.id === 'backstab' || (currentAction.name || '').toUpperCase().includes('BACK STAB')) {
+    if (currentAction.category === 'Attack' || currentAction.type === 'ATTACK' || (isZombie && !isNonAttackUtilityCard) || currentAction.id === 'backstab' || (currentAction.name || '').toUpperCase().includes('BACK STAB')) {
       if (!targetPlayer) {
         setErrorMsg('Please pick a target opponent.');
         return;

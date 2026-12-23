@@ -1,4 +1,5 @@
 import { supabase, supabaseAdmin, isSupabaseConfigured } from './supabaseClient';
+import { hydrateCanonicalCardsFromSupabase } from '../game/data/cardRegistry';
 import { RULES_KNOWLEDGE as FALLBACK_RULES } from '../game/data/rulesKnowledge.js';
 
 // In-memory cache for ultra-fast instant answers
@@ -13,17 +14,18 @@ export const knowledgeService = {
   // =========================================================================
 
   // Fetch active rules — always Supabase first, static fallback only if DB unreachable
-  async fetchRulesKnowledge(forceRefresh = false) {
+  async fetchRulesKnowledge(forceRefresh = false, { preserveCacheOnError = false } = {}) {
     const now = Date.now();
     if (!forceRefresh && cachedRules && now - lastCacheTime < CACHE_TTL_MS) {
       return cachedRules;
     }
 
     if (!isSupabaseConfigured || !supabase) {
-      return FALLBACK_RULES;
+      return (preserveCacheOnError && cachedRules) ? cachedRules : FALLBACK_RULES;
     }
 
     try {
+      hydrateCanonicalCardsFromSupabase(supabase).catch(() => {});
       const fetchPromise = supabase
         .from('rules_knowledge')
         .select('*')
@@ -37,6 +39,9 @@ export const knowledgeService = {
       const { data, error } = await Promise.race([fetchPromise, timeoutPromise]);
 
       if (error || !data || data.length === 0) {
+        if (preserveCacheOnError && cachedRules && cachedRules !== FALLBACK_RULES) {
+          return cachedRules;
+        }
         cachedRules = FALLBACK_RULES;
         lastCacheTime = now;
         return FALLBACK_RULES;
@@ -58,6 +63,9 @@ export const knowledgeService = {
       return formatted;
     } catch (err) {
       console.warn('knowledgeService: Network error, using static fallback rules:', err);
+      if (preserveCacheOnError && cachedRules && cachedRules !== FALLBACK_RULES) {
+        return cachedRules;
+      }
       cachedRules = FALLBACK_RULES;
       return FALLBACK_RULES;
     }

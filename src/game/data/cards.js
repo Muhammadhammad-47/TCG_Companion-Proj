@@ -144,7 +144,7 @@ export const ACTION_CARDS = [
     icon: '🛡️',
     color: '#3b9dff',
     defenseBonus: 10,
-    desc: 'Gain +10 Defense bonus. Applies if you win clash or roll 6+ on defense. (0 ET)'
+    desc: 'Gain +10 Defense bonus. Applies if you win clash or roll 6 on defense. (0 ET)'
   },
   {
     id: 'defence_d15',
@@ -154,7 +154,7 @@ export const ACTION_CARDS = [
     icon: '🛡️',
     color: '#3b9dff',
     defenseBonus: 15,
-    desc: 'Gain +15 Defense bonus. Applies if you win clash or roll 6+ on defense. (0 ET)'
+    desc: 'Gain +15 Defense bonus. Applies if you win clash or roll 6 on defense. (0 ET)'
   },
   {
     id: 'defence_d20',
@@ -164,7 +164,7 @@ export const ACTION_CARDS = [
     icon: '🛡️',
     color: '#3b9dff',
     defenseBonus: 20,
-    desc: 'Gain +20 Defense bonus. Applies if you win clash or roll 6+ on defense. (0 ET)'
+    desc: 'Gain +20 Defense bonus. Applies if you win clash or roll 6 on defense. (0 ET)'
   },
   {
     id: 'defence_full_guard',
@@ -343,7 +343,7 @@ export const ACTION_CARDS = [
 export const GAME_LIMITS = {
   MIN_PLAYERS: 2,
   MAX_PLAYERS: 6,
-  MAX_ET: 10,
+  MAX_ET: Infinity,
   STARTING_ET: 5,
   BASE_HP: 100,
   LEVEL_2_HP: 150,

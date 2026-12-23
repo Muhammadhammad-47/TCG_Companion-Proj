@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
-import { Send, X, Bot, Swords, ArrowLeft, ThumbsUp, ThumbsDown, User, Shield, LogOut, Check, Trophy, Settings, Music, Lock, MessageSquare, ShoppingBag, Upload, AlertTriangle } from 'lucide-react';
+import { Send, X, Bot, Swords, ArrowLeft, ThumbsUp, ThumbsDown, User, Shield, LogOut, Check, Trophy, Settings, Music, Lock, MessageSquare, ShoppingBag, Upload, AlertTriangle, Mic, MicOff } from 'lucide-react';
 import axios from 'axios';
 import { Groq } from 'groq-sdk';
 import './App.css';
@@ -14,7 +14,7 @@ import { DynamicScaleWrapper } from './components/DynamicScaleWrapper.jsx';
 import { CHAT_AVATARS, getViseme, getVisemeFileForChar, preloadCharacterVisemes } from './chatAvatars';
 import { AvatarDropdown } from './components/AvatarDropdown.jsx';
 import { RULES_KNOWLEDGE } from './game/data/rulesKnowledge.js';
-import { extractCardCodeFromText, resolveCanonicalCard } from './game/data/cardRegistry.js';
+import { detectRawCardCodeToken, extractCardCodeFromText, resolveCanonicalCard, hydrateCanonicalCardsFromSupabase } from './game/data/cardRegistry.js';
 import KontrolaArena from './game/kontrola/KontrolaArena.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
 import AdminPage from './pages/admin/AdminPage.jsx';
@@ -270,7 +270,6 @@ export function Chat({ onBack, isOverlay = false }) {
   const [file, setFile] = useState(null);
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
-  const [displayedAnswer, setDisplayedAnswer] = useState('');
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAnimatingTalk, setIsAnimatingTalk] = useState(false);
   const [status, setStatus] = useState('');
@@ -305,11 +304,74 @@ export function Chat({ onBack, isOverlay = false }) {
   });
   const [activeRules, setActiveRules] = useState(RULES_KNOWLEDGE);
   const [lastQuestionId, setLastQuestionId] = useState(null);
+  const [lastQuestionText, setLastQuestionText] = useState('');
   const [userFeedback, setUserFeedback] = useState(null);
   const [showCorrectionModal, setShowCorrectionModal] = useState(false);
   const [suggestedAnswer, setSuggestedAnswer] = useState('');
   const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
   const [feedbackSuccessMsg, setFeedbackSuccessMsg] = useState('');
+  const [correctionError, setCorrectionError] = useState('');
+  const [isListeningVoice, setIsListeningVoice] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+  const feedbackTimerRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  const scheduleFeedbackClear = (ms) => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => setFeedbackSuccessMsg(''), ms);
+  };
+
+  useEffect(() => () => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    try { recognitionRef.current?.stop?.(); } catch {}
+  }, []);
+
+  const toggleVoiceInput = () => {
+    setVoiceError('');
+    if (isListeningVoice) {
+      try { recognitionRef.current?.stop?.(); } catch {}
+      setIsListeningVoice(false);
+      return;
+    }
+    const SpeechRecognition = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SpeechRecognition) {
+      setVoiceError('Voice input is not supported in this browser. Please type your rule question.');
+      return;
+    }
+    try {
+      const rec = new SpeechRecognition();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (event) => {
+        if (isCancelledRef.current) return;
+        const transcript = event?.results?.[0]?.[0]?.transcript?.trim() || '';
+        if (transcript) {
+          setQuestion(transcript);
+          setTimeout(() => {
+            if (!window.speechSynthesis?.speaking) {
+              askQuestion(transcript);
+            }
+          }, 50);
+        }
+      };
+      rec.onerror = (event) => {
+        console.warn('[Chatbot] Voice recognition error:', event?.error);
+        setVoiceError('Microphone unavailable or permission denied. Please type your question.');
+        setIsListeningVoice(false);
+      };
+      rec.onend = () => {
+        setIsListeningVoice(false);
+      };
+      recognitionRef.current = rec;
+      setIsListeningVoice(true);
+      rec.start();
+    } catch (err) {
+      console.warn('[Chatbot] Failed to start voice input:', err);
+      setVoiceError('Could not start voice input. Please type your question.');
+      setIsListeningVoice(false);
+    }
+  };
   const [chatHistory, setChatHistory] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
@@ -342,9 +404,9 @@ export function Chat({ onBack, isOverlay = false }) {
   const handleRateAnswer = async (rating) => {
     setUserFeedback(rating);
     if (lastQuestionId) {
-      await knowledgeService.submitFeedback(lastQuestionId, rating);
-      setFeedbackSuccessMsg('Thank you for rating!');
-      setTimeout(() => setFeedbackSuccessMsg(''), 2500);
+      const ok = await knowledgeService.submitFeedback(lastQuestionId, rating);
+      setFeedbackSuccessMsg(ok ? 'Thank you for rating!' : 'Could not save rating right now.');
+      scheduleFeedbackClear(2500);
     }
   };
 
@@ -352,34 +414,50 @@ export function Chat({ onBack, isOverlay = false }) {
     e.preventDefault();
     if (!suggestedAnswer.trim()) return;
     setIsSubmittingCorrection(true);
+    setCorrectionError('');
     setUserFeedback('unhelpful');
+    let submitted = false;
     try {
-      await knowledgeService.submitRuleCorrection({
+      const ok = await knowledgeService.submitRuleCorrection({
         questionId: lastQuestionId,
-        questionText: query || 'Official Rule Correction',
+        questionText: lastQuestionText || question || 'Official Rule Correction',
         aiAnswer: answer,
         suggestedAnswer: suggestedAnswer.trim(),
         userId: currentUser?.id,
         userName: userProfile?.display_name || currentUser?.email || 'Guest Player'
       });
+      submitted = Boolean(ok);
     } catch (err) {
       console.error('Error submitting correction:', err);
     } finally {
       setIsSubmittingCorrection(false);
-      setShowCorrectionModal(false);
-      setSuggestedAnswer('');
-      setFeedbackSuccessMsg('Correction submitted to Game Masters for review!');
-      setTimeout(() => setFeedbackSuccessMsg(''), 4000);
+      if (submitted) {
+        setShowCorrectionModal(false);
+        setSuggestedAnswer('');
+        setCorrectionError('');
+        setFeedbackSuccessMsg('Correction submitted to Game Masters for review!');
+        scheduleFeedbackClear(4000);
+      } else {
+        setUserFeedback(null);
+        setCorrectionError('Failed to submit correction. Please check your connection and try again.');
+      }
     }
   };
 
   const handleSelectAvatar = (newAvatarId) => {
     if (newAvatarId === selectedAvatarId) return;
     stopSpeaking();
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
     setSelectedAvatarId(newAvatarId);
     setChatHistory([]);
-    setDisplayedAnswer('');
     setAnswer('');
+    setLastQuestionId(null);
+    setLastQuestionText('');
+    setUserFeedback(null);
+    setSuggestedAnswer('');
+    setShowCorrectionModal(false);
+    setCorrectionError('');
+    setFeedbackSuccessMsg('');
     setStatus('');
 
     // Write to localStorage as instant cache
@@ -484,7 +562,7 @@ export function Chat({ onBack, isOverlay = false }) {
           if (text) setDocumentText(text);
         })
         .catch(err => console.warn("Focus refresh failed:", err));
-      knowledgeService.fetchRulesKnowledge(true)
+      knowledgeService.fetchRulesKnowledge(true, { preserveCacheOnError: true })
         .then((loaded) => {
           if (loaded && loaded.length > 0) setActiveRules(loaded);
         })
@@ -576,8 +654,12 @@ export function Chat({ onBack, isOverlay = false }) {
     const qClean = qLower.replace(/[^a-z0-9\s]/g, ' ').trim();
 
     // 2b. Canonical Card Code Lookup (A-001..A-048, F-001..F-030)
-    // Never invent an effect for an unassigned code.
+    // Never invent an effect for an unassigned or invalid zero code.
+    const rawCardCodeToken = detectRawCardCodeToken(qRaw);
     const detectedCardCode = extractCardCodeFromText(qRaw);
+    if (rawCardCodeToken && !detectedCardCode) {
+      return `Card code ${rawCardCodeToken} is not valid. Enter a 3-digit Action code (A-001 to A-048) or Fate code (F-001 to F-030).`;
+    }
     if (detectedCardCode) {
       const resolved = resolveCanonicalCard(detectedCardCode);
       if (resolved.status === 'ok' && resolved.card) {
@@ -606,7 +688,10 @@ export function Chat({ onBack, isOverlay = false }) {
       qClean === 'rule' ||
       qClean === 'how to play'
     ) {
-      const coreRules = RULES_KNOWLEDGE.find(r => r.topic.includes('Official Attention TCG Rules') || r.topic.includes('Rules & Overview'));
+      const coreRules = (activeRules.length > 0 ? activeRules : RULES_KNOWLEDGE).find((r) => {
+        const t = String(r?.topic || '');
+        return t.includes('Official Attention TCG Rules') || t.includes('Rules & Overview');
+      });
       if (coreRules) {
         return `${coreRules.shortAnswer}\n\n${coreRules.details}`;
       }
@@ -784,7 +869,6 @@ export function Chat({ onBack, isOverlay = false }) {
 
     setStatus('Processing message...');
     setQuestion('');
-    setDisplayedAnswer('');
     setIsSpeaking(false);
     setIsAnimatingTalk(false);
     isCancelledRef.current = false;
@@ -797,27 +881,43 @@ export function Chat({ onBack, isOverlay = false }) {
       let finalAns = rawAns;
 
       const apiKey = import.meta.env.VITE_GROQ_API_KEY;
+      const isDirectCanonicalCard = typeof rawAns === 'string' && /^[AF]-\d{3} — /.test(rawAns);
+      const isInvalidCardCode = typeof rawAns === 'string' && rawAns.includes('is not valid. Enter a 3-digit Action code');
       const isDirectUnassignedCode = typeof rawAns === 'string' && rawAns.includes('is not assigned in the official Chu Yi TCG registry.');
       const isUnknownRuleFallback = typeof rawAns === 'string' && rawAns.startsWith("I couldn't find an exact rule match for that query.");
-      if (apiKey && apiKey !== 'undefined' && rawAns && rawAns.length > 280 && !isDirectUnassignedCode && !isUnknownRuleFallback) {
+      if (apiKey && apiKey !== 'undefined' && rawAns && rawAns.length > 280 && !isDirectCanonicalCard && !isInvalidCardCode && !isDirectUnassignedCode && !isUnknownRuleFallback) {
         finalAns = await summarizeWithGroq(query, rawAns, chatHistory);
       }
 
       await waitPromise; // Wait for at least 2 seconds
 
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
       setAnswer(finalAns);
+      setLastQuestionId(null);
+      setLastQuestionText(query);
       setChatHistory(prev => [...prev, { q: query, a: finalAns }]);
       setUserFeedback(null);
       setSuggestedAnswer('');
+      setCorrectionError('');
+      setFeedbackSuccessMsg('');
       setStatus(''); // Clear the "Processing message..." status
 
       // Background question logging to Supabase (fire-and-forget)
+      const matchedTopic = isUnknownRuleFallback
+        ? 'UNANSWERED'
+        : isDirectCanonicalCard
+          ? 'Canonical Card Lookup'
+          : isDirectUnassignedCode
+            ? 'Unassigned Card Code'
+            : isInvalidCardCode
+              ? 'Invalid Card Code'
+              : 'Attention TCG Rules';
       knowledgeService.logUserQuestion({
         userId: currentUser?.id || null,
         userName: userProfile?.username || 'Guest Player',
         questionText: query,
         aiAnswer: finalAns,
-        matchedTopic: 'Attention TCG Rules',
+        matchedTopic,
         appSource: 'companion_hub'
       }).then((qId) => {
         if (qId) setLastQuestionId(qId);
@@ -848,7 +948,6 @@ export function Chat({ onBack, isOverlay = false }) {
           if (wIdx < words.length) {
             const currentWord = words[wIdx];
             charAcc += currentWord.length + (wIdx > 0 ? 1 : 0);
-            setDisplayedAnswer(cleanAns.substring(0, charAcc));
 
             let wordClean = currentWord.trim();
             if (/^[.,!?]+$/.test(wordClean)) {
@@ -902,7 +1001,6 @@ export function Chat({ onBack, isOverlay = false }) {
             if (sentenceIndex >= sentences.length) {
               setIsSpeaking(false);
               setIsAnimatingTalk(false);
-              setDisplayedAnswer(finalAns);
               setCurrentVisemeFile(getVisemeFileForChar(selectedAvatarId, 'SMILE'));
               window.currentUtterance = null;
               return;
@@ -958,7 +1056,6 @@ export function Chat({ onBack, isOverlay = false }) {
                 const currentSpokenCleanLength = globalCharOffset + nextSpace;
                 const ratio = Math.min(1, currentSpokenCleanLength / cleanAns.length);
                 const displayLength = Math.floor(finalAns.length * ratio);
-                setDisplayedAnswer(finalAns.substring(0, displayLength));
 
                 // Start visemes for this word
                 let wordClean = wordStr.trim();
@@ -1000,7 +1097,6 @@ export function Chat({ onBack, isOverlay = false }) {
               if (sentenceIndex < sentences.length - 1) globalCharOffset += 1;
               
               const ratio = Math.min(1, globalCharOffset / cleanAns.length);
-              setDisplayedAnswer(finalAns.substring(0, Math.floor(finalAns.length * ratio)));
               sentenceIndex++;
               // Delay next speak to prevent Chrome TTS Error loop
               setTimeout(playNextSentence, 20);
@@ -1349,100 +1445,74 @@ export function Chat({ onBack, isOverlay = false }) {
             </div>
           )}
 
-          {answer && !chatHistory.some((item) => item.a === answer) && (
-            <>
-              {/* User Message - Separate Container */}
-              {question && (
-                <div style={{ width: '100%', maxWidth: '1000px', display: 'flex', justifyContent: 'flex-end', marginBottom: '20px' }}>
-                  <div className="chat-bubble user" style={{ margin: 0, maxWidth: '55%', marginRight: '60px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                      <User size={16} style={{ color: '#FBC80D' }} />
-                      <span style={{ fontSize: '0.85rem', color: '#FBC80D', fontWeight: 'bold' }}>You</span>
-                    </div>
-                    <div style={{ whiteSpace: 'pre-wrap', color: '#fff' }}>{question}</div>
-                  </div>
-                </div>
-              )}
-
-              {/* Bot Response - Separate Container */}
-              <div style={{ width: '100%', maxWidth: '1000px', display: 'flex', justifyContent: 'flex-start', marginBottom: '20px' }}>
-                <div className="chat-bubble bot" style={{ margin: 0, maxWidth: '55%', marginLeft: '60px' }}>
-                  <div style={{ whiteSpace: 'pre-wrap' }}>
-                    {isSpeaking ? displayedAnswer : answer}
-                    {isSpeaking && <span className="cursor-blink">|</span>}
-                  </div>
-                </div>
+          {/* Question Feedback Controls for Latest Answer */}
+          {answer && !isSpeaking && chatHistory.length > 0 && (
+            <div style={{
+              width: '100%',
+              maxWidth: '1000px',
+              marginTop: '4px',
+              marginBottom: '20px',
+              paddingTop: '14px',
+              paddingLeft: '60px',
+              paddingRight: '0px',
+              paddingBottom: '12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-start',
+              flexWrap: 'wrap',
+              gap: '16px',
+              borderTop: '1px solid rgba(251, 200, 13, 0.2)'
+            }}>
+              <span style={{ fontSize: '0.85rem', color: feedbackSuccessMsg ? '#39ff14' : 'rgba(255,255,255,0.7)', fontWeight: feedbackSuccessMsg ? 'bold' : 'normal', minWidth: '200px' }}>
+                {feedbackSuccessMsg || '👍 Was this rule accurate?'}
+              </span>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => handleRateAnswer('helpful')}
+                  disabled={userFeedback === 'helpful'}
+                  style={{
+                    background: userFeedback === 'helpful' ? 'rgba(57, 255, 20, 0.3)' : 'rgba(251, 200, 13, 0.1)',
+                    border: userFeedback === 'helpful' ? '1px solid #39ff14' : '1px solid rgba(251, 200, 13, 0.3)',
+                    color: userFeedback === 'helpful' ? '#39ff14' : 'rgba(251, 200, 13, 0.8)',
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    fontSize: '0.85rem',
+                    cursor: userFeedback === 'helpful' ? 'default' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontWeight: '600',
+                    transition: 'all 0.2s ease'
+                  }}
+                  onMouseOver={(e) => userFeedback !== 'helpful' && (e.currentTarget.style.background = 'rgba(251, 200, 13, 0.2)')}
+                  onMouseOut={(e) => userFeedback !== 'helpful' && (e.currentTarget.style.background = 'rgba(251, 200, 13, 0.1)')}
+                >
+                  <ThumbsUp size={16} /> Helpful
+                </button>
+                <button
+                  onClick={() => setShowCorrectionModal(true)}
+                  disabled={userFeedback === 'unhelpful'}
+                  style={{
+                    background: userFeedback === 'unhelpful' ? 'rgba(237, 30, 36, 0.3)' : 'rgba(255, 100, 100, 0.1)',
+                    border: userFeedback === 'unhelpful' ? '1px solid #ff6688' : '1px solid rgba(255, 100, 100, 0.3)',
+                    color: userFeedback === 'unhelpful' ? '#ff6688' : 'rgba(255, 100, 100, 0.8)',
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    fontSize: '0.85rem',
+                    cursor: userFeedback === 'unhelpful' ? 'default' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontWeight: '600',
+                    transition: 'all 0.2s ease'
+                  }}
+                  onMouseOver={(e) => userFeedback !== 'unhelpful' && (e.currentTarget.style.background = 'rgba(255, 100, 100, 0.2)')}
+                  onMouseOut={(e) => userFeedback !== 'unhelpful' && (e.currentTarget.style.background = 'rgba(255, 100, 100, 0.1)')}
+                >
+                  <ThumbsDown size={16} /> Suggest Fix
+                </button>
               </div>
-
-              {/* Question Feedback Controls */}
-              {answer && !isSpeaking && (
-                <div style={{
-                  width: '100%',
-                  maxWidth: '1000px',
-                  marginTop: '20px',
-                  paddingTop: '16px',
-                  paddingLeft: '60px',
-                  paddingRight: '0px',
-                  paddingBottom: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-start',
-                  flexWrap: 'wrap',
-                  gap: '16px',
-                  borderTop: '1px solid rgba(251, 200, 13, 0.2)'
-                }}>
-                  <span style={{ fontSize: '0.85rem', color: feedbackSuccessMsg ? '#39ff14' : 'rgba(255,255,255,0.7)', fontWeight: feedbackSuccessMsg ? 'bold' : 'normal', minWidth: '200px' }}>
-                    {feedbackSuccessMsg || '👍 Was this rule accurate?'}
-                  </span>
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                    <button
-                      onClick={() => handleRateAnswer('helpful')}
-                      disabled={userFeedback === 'helpful'}
-                      style={{
-                        background: userFeedback === 'helpful' ? 'rgba(57, 255, 20, 0.3)' : 'rgba(251, 200, 13, 0.1)',
-                        border: userFeedback === 'helpful' ? '1px solid #39ff14' : '1px solid rgba(251, 200, 13, 0.3)',
-                        color: userFeedback === 'helpful' ? '#39ff14' : 'rgba(251, 200, 13, 0.8)',
-                        padding: '6px 14px',
-                        borderRadius: '6px',
-                        fontSize: '0.85rem',
-                        cursor: userFeedback === 'helpful' ? 'default' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontWeight: '600',
-                        transition: 'all 0.2s ease'
-                      }}
-                      onMouseOver={(e) => !userFeedback === 'helpful' && (e.currentTarget.style.background = 'rgba(251, 200, 13, 0.2)')}
-                      onMouseOut={(e) => !userFeedback === 'helpful' && (e.currentTarget.style.background = 'rgba(251, 200, 13, 0.1)')}
-                    >
-                      <ThumbsUp size={16} /> Helpful
-                    </button>
-                    <button
-                      onClick={() => setShowCorrectionModal(true)}
-                      disabled={userFeedback === 'unhelpful'}
-                      style={{
-                        background: userFeedback === 'unhelpful' ? 'rgba(237, 30, 36, 0.3)' : 'rgba(255, 100, 100, 0.1)',
-                        border: userFeedback === 'unhelpful' ? '1px solid #ff6688' : '1px solid rgba(255, 100, 100, 0.3)',
-                        color: userFeedback === 'unhelpful' ? '#ff6688' : 'rgba(255, 100, 100, 0.8)',
-                        padding: '6px 14px',
-                        borderRadius: '6px',
-                        fontSize: '0.85rem',
-                        cursor: userFeedback === 'unhelpful' ? 'default' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontWeight: '600',
-                        transition: 'all 0.2s ease'
-                      }}
-                      onMouseOver={(e) => !userFeedback === 'unhelpful' && (e.currentTarget.style.background = 'rgba(255, 100, 100, 0.2)')}
-                      onMouseOut={(e) => !userFeedback === 'unhelpful' && (e.currentTarget.style.background = 'rgba(255, 100, 100, 0.1)')}
-                    >
-                      <ThumbsDown size={16} /> Suggest Fix
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
+            </div>
           )}
 
           {/* User Rule Correction Modal */}
@@ -1503,10 +1573,24 @@ export function Chat({ onBack, isOverlay = false }) {
                     }}
                   />
 
+                  {correctionError && (
+                    <div style={{
+                      marginBottom: '12px',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      background: 'rgba(237, 30, 36, 0.16)',
+                      border: '1px solid #ff6688',
+                      color: '#ff9bb3',
+                      fontSize: '0.84rem'
+                    }}>
+                      {correctionError}
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                     <button
                       type="button"
-                      onClick={() => setShowCorrectionModal(false)}
+                      onClick={() => { setCorrectionError(''); setShowCorrectionModal(false); }}
                       style={{ padding: '8px 14px', background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff', borderRadius: '6px', cursor: 'pointer' }}
                     >
                       Cancel
@@ -1554,7 +1638,24 @@ export function Chat({ onBack, isOverlay = false }) {
               disabled={isSpeaking}
             />
             {!isSpeaking ? (
-              <button className="send-button" onClick={() => askQuestion()}><Send size={18} /></button>
+              <>
+                <button
+                  type="button"
+                  className="send-button"
+                  onClick={toggleVoiceInput}
+                  title={isListeningVoice ? 'Stop Voice Input' : 'Speak Rule Question'}
+                  aria-label={isListeningVoice ? 'Stop Voice Input' : 'Speak Rule Question'}
+                  style={{
+                    background: isListeningVoice ? '#ED1E24' : 'rgba(255,255,255,0.1)',
+                    color: '#fff',
+                    marginRight: '6px',
+                    flexShrink: 0
+                  }}
+                >
+                  {isListeningVoice ? <MicOff size={18} /> : <Mic size={18} />}
+                </button>
+                <button className="send-button" onClick={() => askQuestion()}><Send size={18} /></button>
+              </>
             ) : (
               <button
                 className="send-button"
@@ -1566,6 +1667,7 @@ export function Chat({ onBack, isOverlay = false }) {
               </button>
             )}
           </div>
+          {voiceError && <div style={{ textAlign: 'center', fontSize: '0.78rem', color: '#ff9bb3', marginTop: '6px' }}>{voiceError}</div>}
           {status && <div className="status-indicator" style={{ textAlign: 'center', fontSize: '0.8rem', opacity: 0.7, marginTop: '8px' }}>{status}</div>}
         </div>
       </div>

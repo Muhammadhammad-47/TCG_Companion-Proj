@@ -361,19 +361,12 @@ export function resolveDiceCombat({
 
   // 3. Defender Total of 6 Defense Rule (2 Gold Dice sum === 6 from Clash)
   // Per official GDD: "Individual Defense w/o Defense Card 10 HP less on the AP. This is only activated when the player rolls a total of six from two dices, even if the player loses the battle"
-  let defenseActivated = clashDefSum === 6;
+  // Per AI Breakdowns: "+DEFENCE D5/D10/D15/D20: Win or Lose +5/+10/+15/+20 to DP"
+  let defenseActivated = !defenseCard && clashDefSum === 6;
   const isPoisonAttackCard = (moveElement && moveElement.toLowerCase().includes('poison')) || (actionCard?.name || '').includes('POISON') || (actionCard?.id || '').includes('poison') || isAttackerZombie || isPoppersPerPop;
   let innateDP = (defenseActivated && !isPoisonAttackCard) ? (defChar.defaultDP || 0) + (defender.buffDP || 0) : 0;
-  let defenseCardBonus = 0;
-
-  // Apply +DEFENCE card bonus only if defender wins clash OR has defense activated
-  if (defenseCard && (clashWon === false || (clashWon === true && defenseActivated))) {
-    defenseCardBonus = defenseCard.defenseBonus || 0;
-    if (clashWon === false && clashDefSum === 6) {
-      // Priority 2: Defender lost clash but rolled 6, use innateDP
-      defenseCardBonus = 0;
-    }
-  }
+  // +DEFENCE D5/D10/D15/D20 applies Win or Lose (independent of innate roll-6 DP)
+  let defenseCardBonus = defenseCard ? (defenseCard.defenseBonus || 0) : 0;
 
   // 4. BACK STAB bypasses shield and defense; successful attacks deal damage
   let netDamageBeforeShield = totalOffensiveAP - innateDP - defenseCardBonus;
@@ -809,6 +802,7 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
       const poisoned = nextPlayers[poisonedIdx];
       if (poisoned) {
         poisoned.poisonCards = (poisoned.poisonCards || 0) + 1;
+        poisoned.poisonCount = (poisoned.poisonCount || 0) + 1;
         poisoned.hp = Math.max(0, (poisoned.hp || 0) - 10);
         nextPlayers[poisonedIdx] = checkZombieStatus(poisoned);
         effectLog += ` ${poisoned.name} took -10 HP & +1 Poison!`;
@@ -820,6 +814,7 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
       const poisoned = nextPlayers[poisonedIdx];
       if (poisoned) {
         poisoned.poisonCards = (poisoned.poisonCards || 0) + 2;
+        poisoned.poisonCount = (poisoned.poisonCount || 0) + 2;
         poisoned.hp = Math.max(0, (poisoned.hp || 0) - 20);
         nextPlayers[poisonedIdx] = checkZombieStatus(poisoned);
         effectLog += ` ${poisoned.name} took -20 HP & +2 Poison!`;
@@ -830,7 +825,7 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
       if (target) {
         const stolen = Math.min(target.energyTokens || 0, 2);
         target.energyTokens = Math.max(0, (target.energyTokens || 0) - stolen);
-        actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + stolen);
+        actor.energyTokens = (actor.energyTokens || 0) + stolen;
         effectLog += ` Stole ${stolen} ET from ${target.name}!`;
       } else {
         const lost = Math.min(actor.energyTokens || 0, 2);
@@ -843,7 +838,7 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
       if (target) {
         const stolen = Math.min(target.energyTokens || 0, 3);
         target.energyTokens = Math.max(0, (target.energyTokens || 0) - stolen);
-        actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + stolen);
+        actor.energyTokens = (actor.energyTokens || 0) + stolen;
         effectLog += ` Stole ${stolen} ET from ${target.name}!`;
       } else {
         const lost = Math.min(actor.energyTokens || 0, 3);
@@ -883,7 +878,7 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
           actor.hp = Math.min(cap, (actor.hp || 0) + 20);
           effectLog += ` Fate Roll [${r}]: Recovered +20 HP!`;
         } else {
-          actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + 1);
+          actor.energyTokens = (actor.energyTokens || 0) + 1;
           effectLog += ` Fate Roll [${r}]: Gained +1 ET!`;
         }
       }
@@ -893,7 +888,7 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
     case 13:
     case 14:
     case 20: {
-      actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + 1);
+      actor.energyTokens = (actor.energyTokens || 0) + 1;
       effectLog += ` ${actor.name} gained +1 Energy Token!`;
       break;
     }
@@ -908,7 +903,7 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
     }
     case 16: {
       if (rollData?.outcome?.includes('JACKPOT')) {
-        actor.energyTokens = Math.min(GAME_LIMITS.MAX_ET, (actor.energyTokens || 0) + 3);
+        actor.energyTokens = (actor.energyTokens || 0) + 3;
         effectLog += ` 🎲 3-Dice Roll [${rollData?.roll || 'match'}]: TRIPLE MATCH! +3 ET awarded!`;
       } else {
         effectLog += ` 🎲 3-Dice Roll [${rollData?.roll || 'complete'}]: No triple match (0 ET).`;

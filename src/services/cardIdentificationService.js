@@ -72,7 +72,7 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
 
   const prompt = [
     'You are identifying a physical Chu Yi TCG Action or Fate card from a camera photo.',
-    'Check BOTH any corner verification sticker code (like A-028, A028, F-001, F001) AND the card title/artwork.',
+    'Check BOTH any corner verification sticker code (like A-028, A028, F-001, F001), sticker Energy Token cost (ET) / attack element, AND the card title/artwork.',
     'Return ONLY a strict JSON object with keys:',
     '- "code": exact canonical code from the catalog below (e.g. "A-028" or "F-001"), or null if unreadable/uncertain/not in catalog.',
     '- "confidence": number from 0 to 1.',
@@ -84,9 +84,10 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
     catalog
   ].join('\n');
 
-  const response = await groq.chat.completions.create({
+  const requestPayload = {
     model,
     temperature: 0,
+    max_tokens: 600,
     response_format: { type: 'json_object' },
     messages: [
       {
@@ -100,13 +101,51 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
         ]
       }
     ]
-  });
+  };
+  if (String(model).toLowerCase().includes('qwen3')) {
+    requestPayload.reasoning_format = 'hidden';
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let didTimeout = false;
+  const timeoutId = setTimeout(() => {
+    didTimeout = true;
+    controller?.abort?.();
+  }, 15000);
+
+  let response;
+  try {
+    response = await groq.chat.completions.create(
+      requestPayload,
+      controller ? { signal: controller.signal } : undefined
+    );
+  } catch (reqErr) {
+    if (didTimeout || reqErr?.name === 'AbortError') {
+      return {
+        code: null,
+        confidence: 0,
+        error: 'AI vision scan timed out. Please retry or enter the short card code manually.'
+      };
+    }
+    throw reqErr;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   const content = response?.choices?.[0]?.message?.content || '';
-  const parsed = JSON.parse(content);
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return {
+      code: null,
+      confidence: 0,
+      error: 'AI camera scan returned an unreadable response. Please retry or enter the short card code manually.'
+    };
+  }
   return {
     code: parsed?.code || null,
-    confidence: typeof parsed?.confidence === 'number' ? parsed.confidence : 0,
+    confidence: Number.isFinite(parsed?.confidence) ? Math.min(1, Math.max(0, parsed.confidence)) : 0,
     candidates: Array.isArray(parsed?.candidates) ? parsed.candidates : [],
     reason: parsed?.reason || '',
     minConfidence
@@ -145,19 +184,31 @@ export async function identifyByCameraFrame(imageDataUrl, options = {}) {
       };
     }
 
-    const candidates = Array.isArray(raw?.candidates) ? raw.candidates.filter(Boolean) : [];
-    const confidence = typeof raw?.confidence === 'number' ? raw.confidence : 0;
+    const rawCandidates = Array.isArray(raw?.candidates) ? raw.candidates.filter(Boolean) : [];
+    const candidates = [...new Set(
+      rawCandidates
+        .map((cand) => resolveCanonicalCard(String(cand)))
+        .filter((res) => res.status === 'ok' && res.normalizedCode)
+        .map((res) => res.normalizedCode)
+    )];
+    const confidence = Number.isFinite(raw?.confidence) ? Math.min(1, Math.max(0, raw.confidence)) : 0;
+    const primaryResolved = raw?.code ? resolveCanonicalCard(String(raw.code)) : null;
+    const primaryCode = primaryResolved?.status === 'ok' ? primaryResolved.normalizedCode : null;
+    const conflictingCandidates = primaryCode
+      ? [...new Set([primaryCode, ...candidates])]
+      : candidates;
+    const hasCandidateConflict = Boolean(primaryCode && conflictingCandidates.length > 1);
 
-    if (!raw?.code || confidence < minConfidence) {
-      if (candidates.length > 1) {
+    if ((!raw?.code || confidence < minConfidence) || hasCandidateConflict) {
+      if (conflictingCandidates.length > 1) {
         return {
           status: 'ambiguous',
           normalizedCode: null,
           card: null,
           source: 'camera',
           confidence,
-          candidates,
-          error: `Ambiguous scan (${candidates.join(', ')}). Please rescan closer or enter the short code manually.`
+          candidates: conflictingCandidates,
+          error: `Ambiguous scan (${conflictingCandidates.join(', ')}). Please rescan closer or enter the short code manually.`
         };
       }
       return {

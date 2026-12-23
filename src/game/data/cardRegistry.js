@@ -80,7 +80,7 @@ const FATE_CODE_SEED = [
   { code: 'F-002', title: 'Level Up', rarity: 'COMMON', quantity: 6, desc: 'Pick Out a Vitality Gain Card V10', fateCardNumber: 18 },
   { code: 'F-003', title: 'Power Steal', rarity: 'UNCOMMON', quantity: 3, desc: 'Choose any opponent & steal their Power', fateCardNumber: 29 },
   { code: 'F-004', title: 'Zombie', rarity: 'RARE', quantity: 2, desc: 'Affected opponent will turn into a Zombie', fateCardNumber: 24 },
-  { code: 'F-005', title: 'Choose Your Fate:', rarity: 'COMMON', quantity: 5, desc: 'The dice decide. Roll to see if you resist or fall under a Kontrol attck', fateCardNumber: null },
+  { code: 'F-005', title: 'Choose Your Fate:', rarity: 'COMMON', quantity: 5, desc: 'The dice decide. Roll to see if you resist or fall under a Kontrol attack', fateCardNumber: 32 },
   { code: 'F-006', title: 'Poisoned', rarity: 'SECRET RARE', quantity: 1, desc: 'Receive 2 Poison card.', fateCardNumber: 5 },
   { code: 'F-007', title: 'Robbed', rarity: 'SECRET RARE', quantity: 1, desc: '3 Energy Token has been stolen', fateCardNumber: 7 },
   { code: 'F-008', title: 'Instant Death', rarity: 'RARE', quantity: 2, desc: 'You died in this round', fateCardNumber: 25 },
@@ -188,6 +188,68 @@ ALL_CANONICAL_CARDS.forEach((card) => {
   CARD_BY_CODE.set(card.code, card);
 });
 
+let canonicalHydrated = false;
+/**
+ * Hydrate/sync the canonical card registry from Supabase `public.canonical_cards`
+ * while preserving local runtime links (cardId, fateCardNumber, aliases, image).
+ */
+export async function hydrateCanonicalCardsFromSupabase(supabaseClient) {
+  if (canonicalHydrated || !supabaseClient) return false;
+  try {
+    const { data, error } = await supabaseClient
+      .from('canonical_cards')
+      .select('code, manual_code, card_group, pack, name, type, element, rarity, quantity, cost_et, description, requires_physical_character_prompt')
+      .eq('is_active', true);
+    if (error || !Array.isArray(data) || data.length === 0) return false;
+
+    for (const row of data) {
+      const code = normalizeCardCode(row.code);
+      if (!code) continue;
+      const existing = CARD_BY_CODE.get(code);
+      if (existing) {
+        existing.name = row.name || existing.name;
+        existing.pack = row.pack || existing.pack;
+        existing.type = row.type || existing.type;
+        existing.element = row.element ?? existing.element;
+        existing.rarity = row.rarity ?? existing.rarity;
+        existing.quantity = row.quantity ?? existing.quantity;
+        existing.costET = row.cost_et ?? existing.costET;
+        existing.desc = row.description || existing.desc;
+        existing.requiresPhysicalCharacterPrompt = Boolean(row.requires_physical_character_prompt);
+        existing.metadataSource = 'supabase:canonical_cards';
+      } else {
+        CARD_BY_CODE.set(code, {
+          code,
+          manualCode: row.manual_code || code.replace('-', ''),
+          cardGroup: row.card_group || (code.startsWith('F-') ? 'FATE' : 'ACTION'),
+          pack: row.pack || (code.startsWith('F-') ? 'FATE' : 'BASIC'),
+          name: row.name,
+          canonicalName: row.name,
+          type: row.type || 'OTHER',
+          element: row.element || null,
+          rarity: row.rarity || null,
+          quantity: row.quantity ?? 1,
+          costET: row.cost_et ?? 0,
+          desc: row.description || '',
+          cardId: null,
+          fateCardNumber: null,
+          targetRequired: false,
+          isInstant: false,
+          image: null,
+          metadataSource: 'supabase:canonical_cards',
+          aliases: [row.name].filter(Boolean),
+          requiresPhysicalCharacterPrompt: Boolean(row.requires_physical_character_prompt)
+        });
+      }
+    }
+    canonicalHydrated = true;
+    return true;
+  } catch (err) {
+    console.warn('[cardRegistry] Supabase canonical_cards hydration skipped:', err?.message || err);
+    return false;
+  }
+}
+
 /**
  * Normalize manual short-code input to canonical printed ID format.
  * Strictly matches the document specification:
@@ -206,14 +268,22 @@ export function normalizeCardCode(rawInput) {
 }
 
 /**
+ * Detect a raw 3-digit card code token from free-form text (including invalid zero codes like A-000).
+ */
+export function detectRawCardCodeToken(text) {
+  if (typeof text !== 'string') return null;
+  const match = /\b([AF])-?(\d{3})\b/i.exec(text.trim());
+  if (!match) return null;
+  return `${match[1].toUpperCase()}-${match[2]}`;
+}
+
+/**
  * Extract an exact canonical card code token from free-form text (used by the rules chatbot).
  * Matches strictly "A-028" / "A028" / "F-001" / "F001" (case-insensitive, 3 digits).
  */
 export function extractCardCodeFromText(text) {
-  if (typeof text !== 'string') return null;
-  const match = /\b([AF])-?(\d{3})\b/i.exec(text.trim());
-  if (!match) return null;
-  return normalizeCardCode(`${match[1]}${match[2]}`);
+  const raw = detectRawCardCodeToken(text);
+  return raw ? normalizeCardCode(raw) : null;
 }
 
 /**
@@ -283,18 +353,32 @@ export function findMatchingHandCard(hand = [], canonicalCard) {
   if (!Array.isArray(hand) || !canonicalCard) return null;
 
   if (canonicalCard.cardGroup === 'FATE') {
+    // Pass 1: exact cardNumber match across entire hand (avoids duplicate-title collisions like F-007 vs F-030 "Robbed")
+    if (canonicalCard.fateCardNumber != null) {
+      const exactMatch = hand.find((c) => c && c.cardNumber === canonicalCard.fateCardNumber);
+      if (exactMatch) return exactMatch;
+    }
+    // Pass 2: alias/title fallback (exclude entries with a different explicit cardNumber)
+    const fateAliasKeys = new Set((canonicalCard.aliases || [canonicalCard.name]).map(normalizeNameKey));
     return hand.find((c) => {
       if (!c) return false;
-      if (canonicalCard.fateCardNumber != null && c.cardNumber === canonicalCard.fateCardNumber) return true;
+      if (c.cardNumber != null && canonicalCard.fateCardNumber != null && c.cardNumber !== canonicalCard.fateCardNumber) {
+        return false;
+      }
       const key = normalizeNameKey(c.title || c.name || '');
-      return canonicalCard.aliases.some((a) => normalizeNameKey(a) === key);
+      return fateAliasKeys.has(key);
     }) || null;
   }
 
+  // Pass 1: exact cardId match across entire hand
+  if (canonicalCard.cardId) {
+    const exactMatch = hand.find((c) => c && c.id === canonicalCard.cardId);
+    if (exactMatch) return exactMatch;
+  }
+  // Pass 2: name/alias fallback
   const aliasKeys = new Set([canonicalCard.name, canonicalCard.canonicalName, ...(canonicalCard.aliases || [])].map(normalizeNameKey));
   return hand.find((c) => {
     if (!c) return false;
-    if (canonicalCard.cardId && c.id === canonicalCard.cardId) return true;
     const key = normalizeNameKey(c.name || c.title || '');
     return aliasKeys.has(key);
   }) || null;
@@ -304,11 +388,12 @@ export function findMatchingHandCard(hand = [], canonicalCard) {
  * Build compact lookup prompt listing for AI camera artwork recognition.
  */
 export function buildRecognitionCatalogText() {
-  const actionLines = CANONICAL_ACTION_CODES.map(
-    (c) => `${c.code}: ${c.name} (${c.pack}, ${c.type}${c.element ? `, ${c.element}` : ''})`
-  );
-  const fateLines = CANONICAL_FATE_CODES.map(
-    (c) => `${c.code}: ${c.name} (FATE)`
-  );
+  const allCards = Array.from(CARD_BY_CODE.values());
+  const actionLines = allCards
+    .filter((c) => c.cardGroup === 'ACTION')
+    .map((c) => `${c.code}: ${c.name} (${c.pack}, ${c.type}, ${c.costET} ET${c.element ? `, ${c.element}` : ''})`);
+  const fateLines = allCards
+    .filter((c) => c.cardGroup === 'FATE')
+    .map((c) => `${c.code}: ${c.name} (FATE)`);
   return [...actionLines, ...fateLines].join('\n');
 }

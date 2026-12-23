@@ -873,25 +873,26 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
 
   // 1. KONTROL ABILITY / CARD
   if (isKontrolMove && newDefenderState) {
+    // Check cooldown BEFORE deducting ET
+    if (newAttackerState.kontrolCooldown > 0) {
+      log += ` ⏸️ KONTROL on cooldown! ${newAttackerState.kontrolCooldown} more turn(s) before available.`;
+      return { newAttackerState, newDefenderState, log, cardBlocked: true };
+    }
+
+    // Check usage limit BEFORE deducting ET
+    if (newAttackerState.kontrolUsesLeft <= 0) {
+      log += ` ⏸️ KONTROL limit reached for this match (Max 2/match)!`;
+      return { newAttackerState, newDefenderState, log, cardBlocked: true };
+    }
+
     // Check ET cost (3 ET required per Rules line 39)
     if ((newAttackerState.energyTokens || 0) < 3) {
       log += ` ⚠️ KONTROL requires 3 Energy Tokens! You have ${newAttackerState.energyTokens || 0} ET. Cannot activate.`;
       return { newAttackerState, newDefenderState, log, cardBlocked: true };
     }
 
-    // Deduct 3 ET
+    // Deduct 3 ET only after all preconditions pass
     newAttackerState.energyTokens = Math.max(0, (newAttackerState.energyTokens || 0) - 3);
-    // Check cooldown
-    if (newAttackerState.kontrolCooldown > 0) {
-      log += ` ⏸️ KONTROL on cooldown! ${newAttackerState.kontrolCooldown} more turn(s) before available.`;
-      return { newAttackerState, newDefenderState, log };
-    }
-
-    // Check usage limit
-    if (newAttackerState.kontrolUsesLeft <= 0) {
-      log += ` ⏸️ KONTROL limit reached for this match (Max 2/match)!`;
-      return { newAttackerState, newDefenderState, log };
-    }
 
     if (isDefenderZombie) {
       log += ` ⏸️ Kontrol fails! Zombies are mindless and cannot be controlled.`;
@@ -1217,7 +1218,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         if (newDefenderState) {
           const stolen = newDefenderState.energyTokens || 0;
           newDefenderState.energyTokens = 0;
-          newAttackerState.energyTokens = Math.min(10, (newAttackerState.energyTokens || 0) + stolen);
+          newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolen;
           log += ` ⚡ DRAIN successful! Stole all ${stolen} Energy Tokens from ${newDefenderState.name}!`;
         }
         finalDamage = 0; // Handled directly above
@@ -1249,7 +1250,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           newDefenderState.hp = Math.max(0, newDefenderState.hp - stolenHp);
           newDefenderState.energyTokens = Math.max(0, (newDefenderState.energyTokens || 0) - stolenEt);
           newAttackerState.hp = Math.min(newAttackerState.maxHp || 100, newAttackerState.hp + stolenHp);
-          newAttackerState.energyTokens = Math.min(10, (newAttackerState.energyTokens || 0) + stolenEt);
+          newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolenEt;
           log += ` 🧛 VAMPIRE LIFE STEAL hit! Stole ${stolenHp} HP and ${stolenEt} ET (1/3 turns).`;
 
           // Apply remaining 2-turn duration to defender (3 turns total including hit)
@@ -1922,7 +1923,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     if (newDefenderState) {
       const stolen = newDefenderState.energyTokens || 0;
       newDefenderState.energyTokens = 0;
-      newAttackerState.energyTokens = Math.min(10, (newAttackerState.energyTokens || 0) + stolen);
+      newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolen;
       log += ` ⚡ DRAIN successful! Stole all ${stolen} Energy Tokens from ${newDefenderState.name}!`;
     } else {
       log += ` ⚡ DRAIN played without target.`;
@@ -1939,7 +1940,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         newDefenderState.hp = Math.max(0, newDefenderState.hp - stolenHp);
         newDefenderState.energyTokens = Math.max(0, (newDefenderState.energyTokens || 0) - stolenEt);
         newAttackerState.hp = Math.min(newAttackerState.maxHp || 100, (newAttackerState.hp || 0) + stolenHp);
-        newAttackerState.energyTokens = Math.min(10, (newAttackerState.energyTokens || 0) + stolenEt);
+        newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolenEt;
 
         newDefenderState.vampireStealStack = (newDefenderState.vampireStealStack || 0) + 1;
         newDefenderState.vampireStealTurnsLeft = 2;

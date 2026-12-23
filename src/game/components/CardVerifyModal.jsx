@@ -25,20 +25,33 @@ export default function CardVerifyModal({
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const canvasRef = useRef(null);
+  const mountedRef = useRef(true);
+  const cameraReqRef = useRef(0);
+  const scanReqRef = useRef(0);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
 
   const stopCamera = () => {
+    cameraReqRef.current += 1;
+    scanReqRef.current += 1;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
-    setCameraActive(false);
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    if (mountedRef.current) {
+      setCameraActive(false);
+    }
   };
 
   const startCamera = async () => {
+    const reqId = ++cameraReqRef.current;
     setCameraError('');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraError('Camera access is not supported on this device/browser. Please use Short Code Entry.');
-      setActiveTab('manual');
+      setCameraActive(false);
       return;
     }
 
@@ -46,18 +59,46 @@ export default function CardVerifyModal({
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' } }
       });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+      if (!mountedRef.current || reqId !== cameraReqRef.current || activeTabRef.current !== 'camera') {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
       }
+      streamRef.current = stream;
       setCameraActive(true);
     } catch (err) {
+      if (!mountedRef.current || reqId !== cameraReqRef.current) return;
       console.warn('[CardVerifyModal] Camera start failed:', err);
       setCameraError('Camera permission denied or camera unavailable. Please enter the short card code manually.');
       setCameraActive(false);
     }
   };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cameraReqRef.current += 1;
+      scanReqRef.current += 1;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (cameraActive && videoRef.current && streamRef.current) {
+      if (videoRef.current.srcObject !== streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+      }
+      Promise.resolve(videoRef.current.play?.()).catch((err) => {
+        console.warn('[CardVerifyModal] Video play failed:', err);
+        if (mountedRef.current) {
+          setCameraError('Could not start live video preview. Tap Capture again or enter the short code manually.');
+        }
+      });
+    }
+  }, [cameraActive]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -68,10 +109,13 @@ export default function CardVerifyModal({
       setCameraError('');
       return;
     }
+    setResult(null);
+    setIsScanning(false);
     if (activeTab === 'camera') {
       startCamera();
     } else {
       stopCamera();
+      setCameraError('');
     }
     return () => stopCamera();
   }, [isOpen, activeTab]);
@@ -81,7 +125,7 @@ export default function CardVerifyModal({
   const evaluateResult = (rawResult) => {
     if (!rawResult || rawResult.status !== 'ok' || !rawResult.card) {
       setResult(rawResult);
-      return;
+      return false;
     }
 
     const card = rawResult.card;
@@ -91,7 +135,7 @@ export default function CardVerifyModal({
         status: 'wrong_group',
         error: `${card.code} (${card.name}) is a Fate Card, not an Action Card. Use the Fate Card workflow instead.`
       });
-      return;
+      return false;
     }
     if (mode === 'fate' && card.cardGroup !== 'FATE') {
       setResult({
@@ -99,7 +143,7 @@ export default function CardVerifyModal({
         status: 'wrong_group',
         error: `${card.code} (${card.name}) is an Action Card, not a Fate Card. Use the Action Card workflow instead.`
       });
-      return;
+      return false;
     }
 
     const relevantHand = card.cardGroup === 'FATE' ? fateHand : actionHand;
@@ -109,6 +153,7 @@ export default function CardVerifyModal({
       matchedHandCard,
       isInHand: Boolean(matchedHandCard)
     });
+    return true;
   };
 
   const handleManualLookup = (e) => {
@@ -116,8 +161,7 @@ export default function CardVerifyModal({
     if (!manualCode.trim()) return;
     soundFX?.playClick?.();
     const identified = cardIdentificationService.identifyByCode(manualCode.trim());
-    evaluateResult(identified);
-    if (identified.status === 'ok') {
+    if (evaluateResult(identified)) {
       soundFX?.playCard?.();
     }
   };
@@ -130,6 +174,7 @@ export default function CardVerifyModal({
       return;
     }
 
+    const scanId = ++scanReqRef.current;
     setIsScanning(true);
     setCameraError('');
     setResult(null);
@@ -142,15 +187,29 @@ export default function CardVerifyModal({
       canvas.width = Math.max(1, Math.round((video.videoWidth || 640) * scale));
       canvas.height = Math.max(1, Math.round((video.videoHeight || 480) * scale));
       const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        if (mountedRef.current && scanId === scanReqRef.current) {
+          setResult({
+            status: 'error',
+            normalizedCode: null,
+            card: null,
+            error: 'Could not initialize image capture context. Please enter the short card code manually.'
+          });
+        }
+        return;
+      }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
 
       const identified = await cardIdentificationService.identifyByCameraFrame(dataUrl);
-      evaluateResult(identified);
-      if (identified.status === 'ok') {
+      if (!mountedRef.current || scanId !== scanReqRef.current || activeTabRef.current !== 'camera') {
+        return;
+      }
+      if (evaluateResult(identified)) {
         soundFX?.playCard?.();
       }
     } catch (err) {
+      if (!mountedRef.current || scanId !== scanReqRef.current) return;
       console.warn('[CardVerifyModal] Capture error:', err);
       setResult({
         status: 'error',
@@ -159,7 +218,9 @@ export default function CardVerifyModal({
         error: 'Failed to capture camera frame. Please enter the short card code manually.'
       });
     } finally {
-      setIsScanning(false);
+      if (mountedRef.current && scanId === scanReqRef.current) {
+        setIsScanning(false);
+      }
     }
   };
 
@@ -242,9 +303,13 @@ export default function CardVerifyModal({
         </div>
 
         {/* Mode Tabs */}
+        <style>{'@keyframes cvVerifySpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }'}</style>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '14px' }}>
           <button
-            onClick={() => setActiveTab('manual')}
+            onClick={() => {
+              setResult(null);
+              setActiveTab('manual');
+            }}
             style={{
               padding: '10px',
               borderRadius: '10px',
@@ -263,7 +328,10 @@ export default function CardVerifyModal({
             <Keyboard size={16} /> SHORT CODE
           </button>
           <button
-            onClick={() => setActiveTab('camera')}
+            onClick={() => {
+              setResult(null);
+              setActiveTab('camera');
+            }}
             style={{
               padding: '10px',
               borderRadius: '10px',
@@ -293,7 +361,10 @@ export default function CardVerifyModal({
               <input
                 type="text"
                 value={manualCode}
-                onChange={(e) => setManualCode(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setManualCode(e.target.value.toUpperCase());
+                  if (result) setResult(null);
+                }}
                 placeholder={mode === 'fate' ? 'F001' : 'A028'}
                 autoFocus
                 style={{
@@ -363,22 +434,25 @@ export default function CardVerifyModal({
               justifyContent: 'center',
               marginBottom: '10px'
             }}>
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  display: cameraActive ? 'block' : 'none'
+                }}
+              />
               {cameraActive ? (
-                <>
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  />
-                  <div style={{
-                    position: 'absolute',
-                    inset: '14%',
-                    border: '2px dashed rgba(0, 240, 255, 0.75)',
-                    borderRadius: '12px',
-                    pointerEvents: 'none'
-                  }} />
-                </>
+                <div style={{
+                  position: 'absolute',
+                  inset: '14%',
+                  border: '2px dashed rgba(0, 240, 255, 0.75)',
+                  borderRadius: '12px',
+                  pointerEvents: 'none'
+                }} />
               ) : (
                 <div style={{ textAlign: 'center', padding: '16px', color: '#94a3b8', fontSize: '0.84rem' }}>
                   <CameraOff size={32} style={{ marginBottom: '8px' }} />
@@ -386,6 +460,20 @@ export default function CardVerifyModal({
                 </div>
               )}
             </div>
+
+            {cameraActive && cameraError && (
+              <div style={{
+                marginBottom: '10px',
+                padding: '8px 10px',
+                borderRadius: '8px',
+                background: 'rgba(255,153,0,0.14)',
+                border: '1px solid rgba(255,153,0,0.45)',
+                color: '#fdba74',
+                fontSize: '0.78rem'
+              }}>
+                {cameraError}
+              </div>
+            )}
 
             <button
               onClick={handleCaptureAndScan}
@@ -406,7 +494,7 @@ export default function CardVerifyModal({
                 gap: '8px'
               }}
             >
-              {isScanning ? <Loader2 size={18} className="animate-spin" /> : <ScanLine size={18} />}
+              {isScanning ? <Loader2 size={18} style={{ animation: 'cvVerifySpin 1s linear infinite' }} /> : <ScanLine size={18} />}
               <span>{isScanning ? 'IDENTIFYING CARD...' : 'CAPTURE & IDENTIFY CARD'}</span>
             </button>
           </div>
@@ -429,7 +517,15 @@ export default function CardVerifyModal({
             <ShieldAlert size={20} style={{ flexShrink: 0, marginTop: '2px' }} />
             <div>
               <div style={{ fontWeight: 'bold', color: '#fff', marginBottom: '2px' }}>
-                {result.status === 'ambiguous' ? 'Ambiguous Card Scan' : result.status === 'wrong_group' ? 'Wrong Card Type' : 'Card Not Recognized'}
+                {result.status === 'ambiguous'
+                  ? 'Ambiguous Card Scan'
+                  : result.status === 'wrong_group'
+                    ? 'Wrong Card Type'
+                    : result.status === 'invalid'
+                      ? 'Invalid Code Format'
+                      : result.status === 'error'
+                        ? 'Scan Unavailable'
+                        : 'Card Not Recognized'}
               </div>
               <div>{result.error}</div>
             </div>
@@ -488,7 +584,7 @@ export default function CardVerifyModal({
               </div>
             )}
 
-            {(actionHand.length > 0 || fateHand.length > 0) && !result.isInHand && (
+            {!result.isInHand && (
               <div style={{
                 padding: '8px 10px',
                 borderRadius: '8px',
@@ -543,7 +639,7 @@ export default function CardVerifyModal({
               cursor: verifiedCard ? 'pointer' : 'not-allowed'
             }}
           >
-            {result?.isInHand ? 'SELECT VERIFIED CARD' : 'ACKNOWLEDGE CARD'}
+            {verifiedCard ? (result?.isInHand ? 'SELECT VERIFIED CARD' : 'ACKNOWLEDGE CARD') : 'VERIFY CARD FIRST'}
           </button>
           <button
             onClick={() => {

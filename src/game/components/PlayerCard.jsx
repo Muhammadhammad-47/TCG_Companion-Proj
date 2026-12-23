@@ -192,11 +192,11 @@ export default function PlayerCard({
         <div className="stat-pill et-pill" title="Energy tokens">
           <div className="pill-left">
             <Zap size={14} color="#ffe93d" />
-            <span className="pill-val">{player.energyTokens}/10</span>
+            <span className="pill-val">{player.energyTokens}</span>
           </div>
           <div className="mini-pm-group">
             <button className="mini-btn" onClick={() => onAdjustET(player.id, -1)} disabled={player.energyTokens <= 0}>-</button>
-            <button className="mini-btn" onClick={() => onAdjustET(player.id, +1)} disabled={player.energyTokens >= 10}>+</button>
+            <button className="mini-btn" onClick={() => onAdjustET(player.id, +1)}>+</button>
           </div>
         </div>
 

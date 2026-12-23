@@ -492,7 +492,7 @@ export default function BattleArena({
       if (idx === activeIdx) {
         return {
           ...p,
-          energyTokens: Math.min(GAME_LIMITS.MAX_ET, (p.energyTokens || 0) + 1),
+          energyTokens: (p.energyTokens || 0) + 1,
           claimedTurnET: true
         };
       }
@@ -1102,7 +1102,7 @@ export default function BattleArena({
           relationshipType: attackerRelType,
           relationshipPartnerId: attackerPartnerId,
           relationshipRole: attackerRole,
-          energyTokens: Math.max(0, p.energyTokens - totalET) + stolenET,
+          energyTokens: Math.max(0, (p.energyTokens || 0) - (totalET || 0)) + stolenET,
           extraTurns,
           characterCardMoves: updatedCharMoves,
           fateCardsHand: drawnAtkFate ? [...(p.fateCardsHand || []), drawnAtkFate] : (p.fateCardsHand || []),
@@ -2961,7 +2961,7 @@ export default function BattleArena({
 
                 <button
                   className="effect-chip effect-atk"
-                  onClick={() => setSelectedEffectInfo({ name: 'Energy Tokens', desc: 'Fuel used for attacks and action cards. Claim +1 ET at the start of your turn (Max 10).', count: `${activePlayer.energyTokens}` })}
+                  onClick={() => setSelectedEffectInfo({ name: 'Energy Tokens', desc: 'Fuel used for attacks and action cards. Claim +1 ET at the start of your turn.', count: `${activePlayer.energyTokens}` })}
                 >
                   <Zap size={15} color="#FBC80D" />
                   <span className="effect-name">ET Fuel</span>

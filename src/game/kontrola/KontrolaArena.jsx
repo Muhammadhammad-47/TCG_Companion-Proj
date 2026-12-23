@@ -49,6 +49,8 @@ import { characterLicenseService, FREE_USAGE_LIMIT } from '../../services/charac
 import CharacterUnlockModal from '../../components/CharacterUnlockModal';
 import ReserveEnergyModal from '../components/ReserveEnergyModal';
 import FateCardModal from '../components/FateCardModal';
+import CardVerifyModal from '../components/CardVerifyModal';
+import { requiresCharacterCardPrompt } from '../data/cardRegistry';
 import { generateFateDeck, getFateCardImageUrl } from '../data/fateCards';
 import QRScannerModal from '../../components/QRScannerModal';
 import { StoreModal } from '../../components/StoreModal';
@@ -495,6 +497,8 @@ export default function KontrolaArena() {
   const [isReserveQRScannerOpen, setIsReserveQRScannerOpen] = useState(false);
   const [isCharacterQRScannerOpen, setIsCharacterQRScannerOpen] = useState(false);
   const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
+  const [isActionVerifyOpen, setIsActionVerifyOpen] = useState(false);
+  const [awaitingPhysicalCharPrompt, setAwaitingPhysicalCharPrompt] = useState(false);
   const [dismissedFateNoticeTs, setDismissedFateNoticeTs] = useState(null);
 
   // Synchronized Combat Clash & Dice
@@ -2890,7 +2894,7 @@ export default function KontrolaArena() {
         } else if (tradeType === 'ENERGY_TOKENS' && amount > 0) {
           const actualAmount = Math.min(amount, traderChar.energyTokens || 0);
           traderChar.energyTokens = Math.max(0, (traderChar.energyTokens || 0) - actualAmount);
-          recipientChar.energyTokens = Math.min(10, (recipientChar.energyTokens || 0) + actualAmount);
+          recipientChar.energyTokens = (recipientChar.energyTokens || 0) + actualAmount;
           tradeLog = `🤝 SOUL ALLIANCE TRADE: ${traderChar.name} sent ${actualAmount} Energy Token(s) to ${recipientChar.name}!`;
         }
 
@@ -2956,7 +2960,7 @@ export default function KontrolaArena() {
 
         const updatedChar = {
           ...char,
-          energyTokens: Math.min(10, (char.energyTokens || 0) + 1),
+          energyTokens: (char.energyTokens || 0) + 1,
           claimedTurnET: true
         };
 
@@ -3275,7 +3279,7 @@ export default function KontrolaArena() {
         const pHand = [...(nextState.fateHands[actorId] || [])];
         const cardIndex = pHand.findIndex(c => c.instanceId === card.instanceId || c.cardNumber === card.cardNumber);
         if (cardIndex === -1) {
-          return currentState;
+          return state;
         }
         pHand.splice(cardIndex, 1);
         nextState.fateHands[actorId] = pHand;
@@ -3317,20 +3321,124 @@ export default function KontrolaArena() {
           case 4: {
             const poisonedChar = targetChar || actorChar;
             const poisonedName = targetChar ? targetName : actorName;
+            const poisonedId = targetChar ? targetId : actorId;
             if (poisonedChar) {
               poisonedChar.poisonCount = (poisonedChar.poisonCount || 0) + 1;
               poisonedChar.hp = Math.max(0, (poisonedChar.hp || 0) - 10);
               effectLog += ` ${poisonedName} received Poison X1 (-10 HP, Poison: ${poisonedChar.poisonCount})!`;
+              if (!poisonedChar.isZombie && poisonedChar.poisonCount >= 5) {
+                poisonedChar.preZombieHp = Math.max(1, poisonedChar.hp || 1);
+                if (!poisonedChar.preZombieWeakness) {
+                  poisonedChar.preZombieWeakness = poisonedChar.weakness;
+                }
+                poisonedChar.weakness = 'Fire, Lightning';
+                poisonedChar.isZombie = true;
+                poisonedChar.isDefeated = false;
+                poisonedChar.isExile = false;
+                poisonedChar.canBeRevivedAsExile = false;
+                poisonedChar.hp = 40;
+                effectLog += ` 🧟 ${poisonedName} reached 5 Poison stacks and turned into a Zombie (40 HP)!`;
+              } else if (poisonedChar.isZombie && poisonedChar.hp <= 0) {
+                poisonedChar.isDefeated = false;
+                poisonedChar.hp = poisonedChar.poisonCount >= 8 ? 40 : poisonedChar.poisonCount >= 6 ? 20 : 10;
+                effectLog += ` 🧟 ${poisonedName} revived as a Zombie with ${poisonedChar.hp} HP!`;
+              } else if (!poisonedChar.isZombie && poisonedChar.hp <= 0) {
+                poisonedChar.hp = 0;
+                poisonedChar.isDefeated = true;
+                effectLog += ` 💀 ${poisonedName} was knocked out by Poison!`;
+                const poisonedHasRevive = (nextState.hands?.[poisonedId] || []).some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+                const living = (nextState.players || []).filter(pId => {
+                  const ch = nextState.characterStates?.[pId];
+                  return ch && !ch.isDefeated && (ch.hp || 0) > 0;
+                });
+                const anyRevive = (nextState.players || []).some(pId => {
+                  const ch = nextState.characterStates?.[pId];
+                  if (pId !== poisonedId && (!ch || ch.isDefeated || (ch.hp || 0) <= 0)) return false;
+                  return (nextState.hands?.[pId] || []).some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+                });
+                if (living.length <= 1 && !anyRevive) {
+                  nextState.winner = living[0]
+                    ? { ...nextState.characterStates[living[0]], playerId: living[0] }
+                    : null;
+                  if (nextState.winner) {
+                    nextState.status = 'finished';
+                  }
+                } else if (nextState.turn === poisonedId && !poisonedHasRevive && living.length > 0) {
+                  const idx = (nextState.players || []).indexOf(poisonedId);
+                  const step = nextState.turnDirection === 'counter' ? -1 : 1;
+                  const total = (nextState.players || []).length;
+                  for (let offset = 1; offset <= total; offset++) {
+                    const candId = nextState.players[(idx + offset * step + total) % total];
+                    const candChar = nextState.characterStates?.[candId];
+                    if (candChar && !candChar.isDefeated && (candChar.hp || 0) > 0) {
+                      nextState.turn = candId;
+                      break;
+                    }
+                  }
+                }
+              }
             }
             break;
           }
           case 5: {
             const poisonedChar = targetChar || actorChar;
             const poisonedName = targetChar ? targetName : actorName;
+            const poisonedId = targetChar ? targetId : actorId;
             if (poisonedChar) {
               poisonedChar.poisonCount = (poisonedChar.poisonCount || 0) + 2;
               poisonedChar.hp = Math.max(0, (poisonedChar.hp || 0) - 20);
               effectLog += ` ${poisonedName} received Poison X2 (-20 HP, Poison: ${poisonedChar.poisonCount})!`;
+              if (!poisonedChar.isZombie && poisonedChar.poisonCount >= 5) {
+                poisonedChar.preZombieHp = Math.max(1, poisonedChar.hp || 1);
+                if (!poisonedChar.preZombieWeakness) {
+                  poisonedChar.preZombieWeakness = poisonedChar.weakness;
+                }
+                poisonedChar.weakness = 'Fire, Lightning';
+                poisonedChar.isZombie = true;
+                poisonedChar.isDefeated = false;
+                poisonedChar.isExile = false;
+                poisonedChar.canBeRevivedAsExile = false;
+                poisonedChar.hp = 40;
+                effectLog += ` 🧟 ${poisonedName} reached 5 Poison stacks and turned into a Zombie (40 HP)!`;
+              } else if (poisonedChar.isZombie && poisonedChar.hp <= 0) {
+                poisonedChar.isDefeated = false;
+                poisonedChar.hp = poisonedChar.poisonCount >= 8 ? 40 : poisonedChar.poisonCount >= 6 ? 20 : 10;
+                effectLog += ` 🧟 ${poisonedName} revived as a Zombie with ${poisonedChar.hp} HP!`;
+              } else if (!poisonedChar.isZombie && poisonedChar.hp <= 0) {
+                poisonedChar.hp = 0;
+                poisonedChar.isDefeated = true;
+                effectLog += ` 💀 ${poisonedName} was knocked out by Poison!`;
+                const poisonedHasRevive = (nextState.hands?.[poisonedId] || []).some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+                const living = (nextState.players || []).filter(pId => {
+                  const ch = nextState.characterStates?.[pId];
+                  return ch && !ch.isDefeated && (ch.hp || 0) > 0;
+                });
+                const anyRevive = (nextState.players || []).some(pId => {
+                  const ch = nextState.characterStates?.[pId];
+                  if (pId !== poisonedId && (!ch || ch.isDefeated || (ch.hp || 0) <= 0)) return false;
+                  return (nextState.hands?.[pId] || []).some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+                });
+                if (living.length <= 1 && !anyRevive) {
+                  nextState.winner = living[0]
+                    ? { ...nextState.characterStates[living[0]], playerId: living[0] }
+                    : null;
+                  if (nextState.winner) {
+                    nextState.status = 'finished';
+                  }
+                } else if (nextState.turn === poisonedId && !poisonedHasRevive && living.length > 0) {
+                  const idx = (nextState.players || []).indexOf(poisonedId);
+                  const step = nextState.turnDirection === 'counter' ? -1 : 1;
+                  const total = (nextState.players || []).length;
+                  for (let offset = 1; offset <= total; offset++) {
+                    const candId = nextState.players[(idx + offset * step + total) % total];
+                    const candChar = nextState.characterStates?.[candId];
+                    if (candChar && !candChar.isDefeated && (candChar.hp || 0) > 0) {
+                      nextState.turn = candId;
+                      break;
+                    }
+                  }
+                }
+              }
             }
             break;
           }
@@ -3509,6 +3617,9 @@ export default function KontrolaArena() {
         pendingStateRef.current = nextState;
         gameStateRef.current = nextState;
         broadcastState(matchIdRef.current, nextState);
+        if (nextState.winner) {
+          setWinner(nextState.winner);
+        }
         return nextState;
       }
 
@@ -3635,19 +3746,39 @@ export default function KontrolaArena() {
           return tieState;
         }
 
+        // If the engine signals the card/ability was blocked (cooldown, limit, insufficient ET),
+        // do NOT discard the card, consume a Character Move, deduct ET, or advance the turn.
+        if (resolved.cardBlocked) {
+          const blockedState = {
+            ...state,
+            logs: [resolved.log, ...(state.logs || [])]
+          };
+          pendingStateRef.current = blockedState;
+          gameStateRef.current = blockedState;
+          broadcastState(matchIdRef.current, blockedState);
+          setIsProcessingAction(false);
+          return blockedState;
+        }
+
         // Commit turn resolution
         const attackSelectionUpper = (attackSelectionName || '').toUpperCase();
-        const isSpecialETHandled = attackSelectionUpper.includes('BLITZ') || attackSelectionUpper.includes('KONTROL');
+        const actionCardUpper = (actionCard?.name || '').toUpperCase();
+        const isSpecialETHandled =
+          attackSelectionUpper.includes('BLITZ') ||
+          attackSelectionUpper.includes('KONTROL') ||
+          actionCardUpper.includes('BLITZ') ||
+          actionCardUpper.includes('KONTROL');
 
         newAttackerState = resolved.newAttackerState;
         newDefenderState = resolved.newDefenderState;
         log = resolved.log;
         turnLogs = [log];
 
-        // If not already deducted by special ability (Blitz -5 ET, Kontrol -3 ET), deduct standard card cost
+        // If not already deducted by special ability (Blitz -5 ET, Kontrol -3 ET), deduct standard card cost only
+        // (Brief §5: preserve existing energy accounting without stacking moveDef.costET)
         if (!isSpecialETHandled) {
-          const cost = actionCard?.costET || (actionCard?.type === 'ATTACK' ? 1 : 0);
-          newAttackerState.energyTokens = Math.max(0, (newAttackerState.energyTokens || 5) - cost);
+          const cost = actionCard?.costET ?? (actionCard?.type === 'ATTACK' ? 1 : 0);
+          newAttackerState.energyTokens = Math.max(0, (newAttackerState.energyTokens ?? 0) - cost);
         }
 
         // Consume 1 Character Card Move if attack used a normal character move (Zombies do not use normal Character Move Cards)
@@ -4272,7 +4403,7 @@ export default function KontrolaArena() {
 
         // Mechanics of Exiles: Servant extra Energy Token on turn start
         if (incomingChar && (incomingChar.isServant || incomingChar.relationshipType === 'SERVANT') && !incomingChar.isDefeated) {
-          incomingChar.energyTokens = Math.min(10, (incomingChar.energyTokens || 0) + 1);
+          incomingChar.energyTokens = (incomingChar.energyTokens || 0) + 1;
           turnLogs.unshift(`⚡ [SERVANT STIPEND] ${incomingChar.name} received +1 Energy Token from Master servitude parameters!`);
         }
 
@@ -4296,7 +4427,7 @@ export default function KontrolaArena() {
             : null;
           if (vAttacker && !vAttacker.isDefeated) {
             vAttacker.hp = Math.min(vAttacker.maxHp || 100, (vAttacker.hp || 0) + vampireDrain);
-            vAttacker.energyTokens = Math.min(10, (vAttacker.energyTokens || 0) + vampireETDrain);
+            vAttacker.energyTokens = (vAttacker.energyTokens || 0) + vampireETDrain;
           }
 
           turnLogs.unshift(`🧛 ${incomingChar.name} suffered ${vampireDrain} HP and ${vampireETDrain} ET drain from Vampire curse! (${incomingChar.vampireStealTurnsLeft} turn${incomingChar.vampireStealTurnsLeft === 1 ? '' : 's'} remaining)`);
@@ -4911,7 +5042,7 @@ export default function KontrolaArena() {
   // ==========================================
   // PLAY ACTION & SYNCHRONIZED COMBAT CLASH
   // ==========================================
-  const playTurn = async () => {
+  const playTurn = async (bypassPhysicalPrompt = false) => {
     try {
       console.log('[playTurn] Starting with state:', {
         isProcessingAction,
@@ -5090,6 +5221,12 @@ export default function KontrolaArena() {
       const effectiveAttackSelection = (selectedCharacterAttack === 'WILD CARD' || (selectedCharacterAttack || '').toUpperCase().includes('WILD'))
         ? selectedWildMoveChoice
         : selectedCharacterAttack;
+
+      // Brief §3.4: Only Attack X1 (A-005) and Attack X2 (A-006) prompt physical Character Card placement
+      if (!bypassPhysicalPrompt && requiresCharacterCardPrompt(selectedActionCard)) {
+        setAwaitingPhysicalCharPrompt(true);
+        return;
+      }
 
       const uniqueActionId = `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       const payload = {
@@ -8310,6 +8447,31 @@ export default function KontrolaArena() {
                         {myFateCards.length}
                       </span>
                     </button>
+                    {/* Physical Card Code / AI Camera Verification */}
+                    <button
+                      onClick={() => {
+                        soundFX?.playMenuSelect?.();
+                        setIsActionVerifyOpen(true);
+                      }}
+                      style={{
+                        marginTop: '6px',
+                        background: 'rgba(0, 240, 255, 0.14)',
+                        border: '1px solid #00f0ff',
+                        borderRadius: '8px',
+                        padding: '6px 10px',
+                        color: '#00f0ff',
+                        fontWeight: 'bold',
+                        fontSize: '0.75rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        width: '100%'
+                      }}
+                    >
+                      <QrCode size={14} /> VERIFY CODE / SCAN
+                    </button>
                   </div>
                 </div>
               )}
@@ -8806,7 +8968,7 @@ export default function KontrolaArena() {
                         <button
                           className={`btn-end-turn-cta ${isMyTurn && selectedActionCard && !isCtaDisabled ? 'flashing-end-turn-cta' : ''}`}
                           disabled={isCtaDisabled}
-                          onClick={playTurn}
+                          onClick={() => playTurn(false)}
                           style={{
                             boxShadow: isMyTurn && selectedActionCard && !isCtaDisabled ? '0 0 20px #39ff14' : 'none',
                             border: isCtaCardLocked ? '1.5px solid rgba(255, 68, 68, 0.4)' : (isMyTurn && selectedActionCard && !isCtaDisabled ? '2px solid #39ff14' : '2px solid rgba(255,255,255,0.1)'),
@@ -10453,6 +10615,98 @@ export default function KontrolaArena() {
         mandatoryCard={gameState?.pendingFateCard?.card || null}
         onPlayFateCard={handlePlayFateCard}
         onDrawFateCard={() => handleDrawFateCard(playerId)}
+      />
+
+      {/* Physical Character Card Center-of-Table Prompt (Attack X1 / X2 only) */}
+      {awaitingPhysicalCharPrompt && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(3, 6, 18, 0.88)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 999998,
+            padding: '16px'
+          }}
+        >
+          <div style={{
+            width: '100%',
+            maxWidth: '440px',
+            background: 'linear-gradient(160deg, #0b1630 0%, #050a18 100%)',
+            border: '2px solid #FBC80D',
+            borderRadius: '16px',
+            padding: '22px',
+            color: '#fff',
+            textAlign: 'center',
+            boxShadow: '0 24px 60px rgba(0,0,0,0.9)'
+          }}>
+            <div style={{ fontSize: '0.75rem', color: '#FBC80D', fontWeight: 'bold', letterSpacing: '1.2px', marginBottom: '6px' }}>
+              PHYSICAL CHARACTER CARD VERIFICATION
+            </div>
+            <h3 style={{ margin: '0 0 10px 0', fontSize: '1.2rem' }}>
+              Place Your Character Card in the Center of the Table
+            </h3>
+            <p style={{ fontSize: '0.86rem', color: 'rgba(255,255,255,0.8)', lineHeight: 1.5, marginBottom: '16px' }}>
+              Attack X1 / X2 requires presenting your physical <strong>{myCharacter?.name || 'Character'}</strong> card on the tabletop. No Character Card scan or QR ownership claim is required for this step.
+            </p>
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                onClick={() => {
+                  setAwaitingPhysicalCharPrompt(false);
+                  playTurn(true);
+                }}
+                style={{
+                  flex: 1,
+                  padding: '11px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: 'linear-gradient(90deg, #39ff14, #00c853)',
+                  color: '#000',
+                  fontWeight: '900',
+                  cursor: 'pointer'
+                }}
+              >
+                CARD PLACED — CONFIRM ATTACK
+              </button>
+              <button
+                onClick={() => setAwaitingPhysicalCharPrompt(false)}
+                style={{
+                  padding: '11px 16px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: 'transparent',
+                  color: '#fff',
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Physical Action Card Short Code / AI Camera Verification */}
+      <CardVerifyModal
+        isOpen={isActionVerifyOpen}
+        onClose={() => setIsActionVerifyOpen(false)}
+        mode="action"
+        actionHand={myHand}
+        onConfirmVerifiedCard={({ canonicalCard, matchedHandCard, isInHand }) => {
+          if (isInHand && matchedHandCard) {
+            if (!isMyTurn || isPendingSecondAttack || isProcessingAction) {
+              showNotice(`Verified ${canonicalCard.code} (${canonicalCard.name}) in hand. Wait for your standard turn to play it.`, 'info');
+              return;
+            }
+            setSelectedActionCard(matchedHandCard);
+            showNotice(`Verified ${canonicalCard.code} (${canonicalCard.name}) selected in hand.`, 'info');
+          } else {
+            showNotice(`Verified ${canonicalCard.code} (${canonicalCard.name}), but it is not currently in your digital hand.`, 'warning');
+          }
+        }}
       />
 
       {/* Character Cards QR Code Scanner */}

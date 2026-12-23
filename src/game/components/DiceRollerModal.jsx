@@ -7,6 +7,7 @@ import ThreeDiceArena from './ThreeDiceArena';
 
 export default function DiceRollerModal({
   combatData,
+  defenseCard = null,
   onCombatComplete,
   onClose,
   onExecuteRetreat = null,
@@ -121,11 +122,13 @@ export default function DiceRollerModal({
     const atkSum = clashAtkDice[0] + clashAtkDice[1];
     const defSum = clashDefDice[0] + clashDefDice[1];
 
+    const effectiveDefenseCard = defenseCard || combatData?.defenseCard || null;
     const combatResult = resolveDiceCombat({
       attacker,
       defender,
       actionCard,
       characterMove,
+      defenseCard: effectiveDefenseCard,
       attackerRoll: [finalMult], // The multiplier roll
       clashWon: true,
       clashDefSum: defSum,
@@ -548,6 +551,7 @@ export default function DiceRollerModal({
                      } else {
                        const combatResult = resolveDiceCombat({
                          attacker, defender, actionCard, characterMove,
+                         defenseCard: defenseCard || combatData?.defenseCard || null,
                          attackerRoll: [0, 0], clashWon: true, clashDefSum: defSum,
                          amplifyBonus, isSingleDieMultiplier: false, playerCount, isBackStab
                        });
@@ -558,7 +562,9 @@ export default function DiceRollerModal({
                      }
                   } else {
                      const combatResult = resolveDiceCombat({
-                       attacker, defender, actionCard, characterMove, clashWon: false, clashDefSum: defSum, playerCount, isBackStab
+                       attacker, defender, actionCard, characterMove,
+                       defenseCard: defenseCard || combatData?.defenseCard || null,
+                       clashWon: false, clashDefSum: defSum, playerCount, isBackStab
                      });
                      setResult(combatResult);
                      setPhase('result');

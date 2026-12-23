@@ -424,10 +424,24 @@ class CharacterLicenseService {
         if (claimError) {
           // 23505 = unique_violation (this exact physical card copy was already claimed)
           if (claimError.code === '23505' || String(claimError.message || '').toLowerCase().includes('duplicate')) {
+            let ownedByCurrentUser = false;
+            try {
+              const { data: existingClaim } = await supabase
+                .from('character_card_claims')
+                .select('claimed_by')
+                .eq('qr_token', uniqueCopyToken)
+                .maybeSingle();
+              if (existingClaim && existingClaim.claimed_by === userId) {
+                ownedByCurrentUser = true;
+              }
+            } catch {}
             return {
               success: false,
               alreadyClaimed: true,
-              error: 'This physical Character Card copy has already been claimed by another account. You may still use it for tabletop gameplay.'
+              ownedByCurrentUser,
+              error: ownedByCurrentUser
+                ? 'This physical Character Card copy is already claimed to your account.'
+                : 'This physical Character Card copy has already been claimed by another account. You may still use it for tabletop gameplay.'
             };
           }
           console.warn('character_card_claims insert warning (non-duplicate):', claimError);
