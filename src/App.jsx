@@ -798,7 +798,8 @@ export function Chat({ onBack, isOverlay = false }) {
 
       const apiKey = import.meta.env.VITE_GROQ_API_KEY;
       const isDirectUnassignedCode = typeof rawAns === 'string' && rawAns.includes('is not assigned in the official Chu Yi TCG registry.');
-      if (apiKey && apiKey !== 'undefined' && rawAns && rawAns.length > 280 && !isDirectUnassignedCode) {
+      const isUnknownRuleFallback = typeof rawAns === 'string' && rawAns.startsWith("I couldn't find an exact rule match for that query.");
+      if (apiKey && apiKey !== 'undefined' && rawAns && rawAns.length > 280 && !isDirectUnassignedCode && !isUnknownRuleFallback) {
         finalAns = await summarizeWithGroq(query, rawAns, chatHistory);
       }
 
