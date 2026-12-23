@@ -71,14 +71,15 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
   });
 
   const prompt = [
-    'You are identifying a physical Chu Yi TCG Action or Fate card from a camera photo.',
-    'Check BOTH any corner verification sticker code (like A-028, A028, F-001, F001), sticker Energy Token cost (ET) / attack element, AND the card title/artwork.',
+    'You are identifying a Chu Yi TCG Action or Fate card from a live camera frame.',
+    'The card may be a physical card (with or without a corner code sticker) OR a digital card image shown on another mobile/tablet screen.',
+    'Match BOTH any printed/sticker code (exact uppercase dashed format like A-028 or F-001) AND the card title, artwork, pack style, ET cost, or element against the catalog below.',
     'Return ONLY a strict JSON object with keys:',
-    '- "code": exact canonical code from the catalog below (e.g. "A-028" or "F-001"), or null if unreadable/uncertain/not in catalog.',
+    '- "code": exact canonical code from the catalog below (e.g. "A-028" or "F-001"), or null if unreadable/uncertain/no card visible.',
     '- "confidence": number from 0 to 1.',
     '- "candidates": array of up to 3 possible codes if ambiguous, otherwise [].',
     '- "reason": short explanation.',
-    'Never guess an unrelated card. If unsure or not visible, set "code": null and "confidence": 0.',
+    'Never guess an unrelated card. If no card is clearly visible or you are unsure, set "code": null and "confidence": 0.',
     '',
     'OFFICIAL CATALOG:',
     catalog

@@ -18,6 +18,7 @@ export default function CardVerifyModal({
   const [activeTab, setActiveTab] = useState('manual'); // 'manual' | 'camera'
   const [manualCode, setManualCode] = useState('');
   const [isScanning, setIsScanning] = useState(false);
+  const [autoScan, setAutoScan] = useState(true);
   const [result, setResult] = useState(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
@@ -28,6 +29,7 @@ export default function CardVerifyModal({
   const mountedRef = useRef(true);
   const cameraReqRef = useRef(0);
   const scanReqRef = useRef(0);
+  const autoScanFnRef = useRef(null);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
 
@@ -120,6 +122,19 @@ export default function CardVerifyModal({
     return () => stopCamera();
   }, [isOpen, activeTab]);
 
+  // Continuous QR-style auto-scan while camera preview is live and no card is verified yet
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'camera' || !cameraActive || !autoScan || result?.status === 'ok') {
+      return;
+    }
+    const intervalId = setInterval(() => {
+      if (!isScanning && videoRef.current && videoRef.current.readyState >= 2) {
+        autoScanFnRef.current?.(true);
+      }
+    }, 1800);
+    return () => clearInterval(intervalId);
+  }, [isOpen, activeTab, cameraActive, autoScan, isScanning, result?.status]);
+
   if (!isOpen) return null;
 
   const evaluateResult = (rawResult) => {
@@ -166,20 +181,43 @@ export default function CardVerifyModal({
     }
   };
 
-  const handleCaptureAndScan = async () => {
+  const handleCaptureAndScan = async (isAutoTrigger = false) => {
     if (!videoRef.current || isScanning) return;
     const video = videoRef.current;
     if (video.readyState < 2) {
-      setCameraError('Camera is still warming up. Please try again in a moment.');
+      if (!isAutoTrigger) {
+        setCameraError('Camera is still warming up. Please try again in a moment.');
+      }
       return;
     }
 
     const scanId = ++scanReqRef.current;
     setIsScanning(true);
     setCameraError('');
-    setResult(null);
+    if (!isAutoTrigger) {
+      setResult(null);
+    }
 
     try {
+      // Fast path: if a QR/barcode is visible on the card and encodes an exact canonical A-/F- code
+      if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+        try {
+          const detector = new window.BarcodeDetector({ formats: ['qr_code', 'code_128', 'code_39'] });
+          const barcodes = await detector.detect(video);
+          for (const bc of barcodes) {
+            const rawVal = String(bc?.rawValue || '').trim();
+            if (/^[AF]-\d{3}$/.test(rawVal)) {
+              const direct = cardIdentificationService.identifyByCode(rawVal);
+              if (direct.status === 'ok') {
+                if (!mountedRef.current || scanId !== scanReqRef.current || activeTabRef.current !== 'camera') return;
+                if (evaluateResult(direct)) soundFX?.playCard?.();
+                return;
+              }
+            }
+          }
+        } catch {}
+      }
+
       const canvas = canvasRef.current || document.createElement('canvas');
       canvasRef.current = canvas;
       const maxDim = 960;
@@ -188,7 +226,7 @@ export default function CardVerifyModal({
       canvas.height = Math.max(1, Math.round((video.videoHeight || 480) * scale));
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        if (mountedRef.current && scanId === scanReqRef.current) {
+        if (!isAutoTrigger && mountedRef.current && scanId === scanReqRef.current) {
           setResult({
             status: 'error',
             normalizedCode: null,
@@ -205,11 +243,15 @@ export default function CardVerifyModal({
       if (!mountedRef.current || scanId !== scanReqRef.current || activeTabRef.current !== 'camera') {
         return;
       }
+      // During background auto-scan, ignore empty/unrecognized frames silently until a card is actually spotted
+      if (isAutoTrigger && identified.status === 'unknown') {
+        return;
+      }
       if (evaluateResult(identified)) {
         soundFX?.playCard?.();
       }
     } catch (err) {
-      if (!mountedRef.current || scanId !== scanReqRef.current) return;
+      if (!mountedRef.current || scanId !== scanReqRef.current || isAutoTrigger) return;
       console.warn('[CardVerifyModal] Capture error:', err);
       setResult({
         status: 'error',
@@ -223,6 +265,8 @@ export default function CardVerifyModal({
       }
     }
   };
+
+  autoScanFnRef.current = handleCaptureAndScan;
 
   const handleConfirm = () => {
     if (!result || result.status !== 'ok' || !result.card) return;
@@ -475,28 +519,48 @@ export default function CardVerifyModal({
               </div>
             )}
 
-            <button
-              onClick={handleCaptureAndScan}
-              disabled={!cameraActive || isScanning}
-              style={{
-                width: '100%',
-                padding: '12px',
-                borderRadius: '10px',
-                border: 'none',
-                background: (!cameraActive || isScanning) ? '#334155' : 'linear-gradient(90deg, #FBC80D, #ff9900)',
-                color: (!cameraActive || isScanning) ? '#94a3b8' : '#000',
-                fontWeight: '900',
-                fontSize: '0.92rem',
-                cursor: (!cameraActive || isScanning) ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px'
-              }}
-            >
-              {isScanning ? <Loader2 size={18} style={{ animation: 'cvVerifySpin 1s linear infinite' }} /> : <ScanLine size={18} />}
-              <span>{isScanning ? 'IDENTIFYING CARD...' : 'CAPTURE & IDENTIFY CARD'}</span>
-            </button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                onClick={() => handleCaptureAndScan(false)}
+                disabled={!cameraActive || isScanning}
+                style={{
+                  flex: 1,
+                  padding: '12px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: (!cameraActive || isScanning) ? '#334155' : 'linear-gradient(90deg, #FBC80D, #ff9900)',
+                  color: (!cameraActive || isScanning) ? '#94a3b8' : '#000',
+                  fontWeight: '900',
+                  fontSize: '0.9rem',
+                  cursor: (!cameraActive || isScanning) ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px'
+                }}
+              >
+                {isScanning ? <Loader2 size={18} style={{ animation: 'cvVerifySpin 1s linear infinite' }} /> : <ScanLine size={18} />}
+                <span>{isScanning ? 'IDENTIFYING CARD...' : 'CAPTURE & IDENTIFY'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutoScan((prev) => !prev)}
+                style={{
+                  padding: '12px 12px',
+                  borderRadius: '10px',
+                  border: autoScan ? '1.5px solid #39ff14' : '1px solid rgba(255,255,255,0.2)',
+                  background: autoScan ? 'rgba(57,255,20,0.14)' : 'rgba(255,255,255,0.05)',
+                  color: autoScan ? '#39ff14' : '#94a3b8',
+                  fontWeight: '800',
+                  fontSize: '0.74rem',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+                title="Automatically scan card artwork or code like a QR scanner"
+              >
+                {autoScan ? 'AUTO-SCAN: ON' : 'AUTO-SCAN: OFF'}
+              </button>
+            </div>
           </div>
         )}
 
