@@ -10,12 +10,92 @@
 
 import { Groq } from 'groq-sdk';
 import {
+  ALL_CANONICAL_CARDS,
   resolveCanonicalCard,
   buildRecognitionCatalogText
 } from '../game/data/cardRegistry';
 
 const DEFAULT_GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
 const DEFAULT_MIN_CONFIDENCE = 0.7;
+
+const normalizeOcrKey = (str = '') =>
+  String(str || '')
+    .toUpperCase()
+    .replace(/[-_]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\+\s*/g, '+')
+    .replace(/\s*\+/g, '+')
+    .trim();
+
+/**
+ * Deterministic text match for real physical/screen Action & Fate cards that have no corner sticker yet
+ * (e.g. "FIRE FLAME" + "X1" or "-10 HP if failed" -> A-012).
+ * Only returns a card code when the text resolves unambiguously to ONE canonical card.
+ */
+function matchCardByOcrText(title = '', variant = '', effectText = '') {
+  const normTitle = normalizeOcrKey(title);
+  const normVariant = normalizeOcrKey(variant);
+  const normEffect = String(effectText || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (!normTitle) return { code: null, candidates: [] };
+
+  const attemptKeys = [];
+  if (normVariant && !normTitle.includes(normVariant)) {
+    attemptKeys.push(normalizeOcrKey(`${normTitle} ${normVariant}`));
+    attemptKeys.push(normalizeOcrKey(`${normTitle} ${normVariant} CARD`));
+  }
+  attemptKeys.push(normTitle);
+  attemptKeys.push(normTitle.replace(/\s+CARD$/, '').trim());
+
+  const uniqueKeys = [...new Set(attemptKeys.filter(Boolean))];
+  for (const key of uniqueKeys) {
+    const exactMatches = ALL_CANONICAL_CARDS.filter((c) => {
+      const keys = [c.name, c.canonicalName, ...(c.aliases || [])].map(normalizeOcrKey);
+      return keys.includes(key);
+    });
+    if (exactMatches.length === 1) {
+      return { code: exactMatches[0].code, candidates: [] };
+    }
+    if (exactMatches.length > 1) {
+      return { code: null, candidates: exactMatches.map((m) => m.code) };
+    }
+  }
+
+  // Disambiguate cards that share identical artwork & base title using printed effect-box numbers
+  const baseTitle = normTitle.replace(/\s+CARD$/, '').trim();
+  if (baseTitle === 'FIRE FLAME') {
+    if (/\bX1\b/.test(normVariant) || /-\s*10\s*HP/.test(normEffect)) return { code: 'A-012', candidates: [] };
+    if (/\bX2\b/.test(normVariant) || /-\s*20\s*HP/.test(normEffect)) return { code: 'A-033', candidates: [] };
+    return { code: null, candidates: ['A-012', 'A-033'] };
+  }
+  if (baseTitle === 'POISON') {
+    if (/\bX1\b/.test(normVariant) || /-\s*10\s*HP/.test(normEffect)) return { code: 'A-017', candidates: [] };
+    if (/\bX2\b/.test(normVariant) || /-\s*20\s*HP/.test(normEffect)) return { code: 'A-018', candidates: [] };
+    return { code: null, candidates: ['A-017', 'A-018'] };
+  }
+  if (baseTitle === 'LIGHTNING') {
+    if (/\bX1\b/.test(normVariant) || /-\s*10\s*HP/.test(normEffect)) return { code: 'A-016', candidates: [] };
+    if (/\bX2\b/.test(normVariant) || /-\s*20\s*HP/.test(normEffect)) return { code: 'A-037', candidates: [] };
+    return { code: null, candidates: ['A-016', 'A-037'] };
+  }
+  if (baseTitle === 'SLEEPY') {
+    if (/\bX1\b/.test(normVariant) || /\b1\s*TURN\b/.test(normEffect)) return { code: 'A-021', candidates: [] };
+    if (/\bX2\b/.test(normVariant) || /\b2\s*TURN\b/.test(normEffect)) return { code: 'A-042', candidates: [] };
+    return { code: null, candidates: ['A-021', 'A-042'] };
+  }
+  if (baseTitle === 'ANTIDOTE') {
+    if (/\bFULL\b/.test(normVariant) || /\bALL\s+POISON\b/.test(normEffect)) return { code: 'A-004', candidates: [] };
+    if (/\bX2\b/.test(normVariant) || /\b2\s+POISON\b/.test(normEffect)) return { code: 'A-003', candidates: [] };
+    if (/\bX1\b/.test(normVariant) || /\b1\s+POISON\b/.test(normEffect)) return { code: 'A-002', candidates: [] };
+    return { code: null, candidates: ['A-002', 'A-003', 'A-004'] };
+  }
+  if (baseTitle === 'ATTACK') {
+    if (/\bX1\b/.test(normVariant) || /\bONE\s+TURN\b|\b1\s+TURN\b/.test(normEffect)) return { code: 'A-005', candidates: [] };
+    if (/\bX2\b/.test(normVariant) || /\bTWO\s+TURN\b|\b2\s+TURN\b/.test(normEffect)) return { code: 'A-006', candidates: [] };
+    return { code: null, candidates: ['A-005', 'A-006'] };
+  }
+
+  return { code: null, candidates: [] };
+}
 
 let customVisionRecognizer = null;
 
@@ -72,14 +152,19 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
 
   const prompt = [
     'You are identifying a Chu Yi TCG Action or Fate card from a live camera frame.',
-    'The card may be a physical card (with or without a corner code sticker) OR a digital card image shown on another mobile/tablet screen.',
-    'Match BOTH any printed/sticker code (exact uppercase dashed format like A-028 or F-001) AND the card title, artwork, pack style, ET cost, or element against the catalog below.',
+    'IMPORTANT: Most physical and digital Action Cards do NOT have a corner sticker code printed on them yet — read the BIG printed title, variant badge (like X1, X2, FULL, H10-H40, D5-D20, V10-V40), and the effect text carefully.',
+    'WARNING: Some pairs like FIRE FLAME X1 vs X2 share identical artwork and gold borders! Always read the exact variant (X1 vs X2) AND the exact HP/turn numbers in the effect box (e.g. "-10 HP" = X1, "-20 HP" = X2).',
+    'The card may be held physically OR shown on another mobile/tablet/computer screen.',
     'Return ONLY a strict JSON object with keys:',
-    '- "code": exact canonical code from the catalog below (e.g. "A-028" or "F-001"), or null if unreadable/uncertain/no card visible.',
+    '- "printedCode": exact printed sticker code (like "A-012" or "F-001") if visible, otherwise null.',
+    '- "title": exact bold card title visible on the card (e.g. "FIRE FLAME"), or null if no card.',
+    '- "variant": exact multiplier/tier/variant text visible below or beside the title (e.g. "X1", "X2", "H30", "D5", "FULL", "V10"), or null.',
+    '- "effectText": short verbatim snippet of the effect box text (especially HP/turn/poison numbers), or null.',
+    '- "code": exact canonical code from the catalog below (e.g. "A-012" or "F-001"), or null if unreadable/no card visible.',
     '- "confidence": number from 0 to 1.',
-    '- "candidates": array of up to 3 possible codes if ambiguous, otherwise [].',
-    '- "reason": short explanation.',
-    'Never guess an unrelated card. If no card is clearly visible or you are unsure, set "code": null and "confidence": 0.',
+    '- "candidates": array of up to 3 possible codes if genuinely ambiguous, otherwise [].',
+    '- "reason": short explanation of what text/visual matched.',
+    'If no card is clearly visible, set "code": null, "title": null, and "confidence": 0.',
     '',
     'OFFICIAL CATALOG:',
     catalog
@@ -88,7 +173,7 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
   const requestPayload = {
     model,
     temperature: 0,
-    max_tokens: 600,
+    max_tokens: 900,
     response_format: { type: 'json_object' },
     messages: [
       {
@@ -105,6 +190,7 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
   };
   if (String(model).toLowerCase().includes('qwen3')) {
     requestPayload.reasoning_format = 'hidden';
+    requestPayload.reasoning_effort = 'none';
   }
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -128,15 +214,29 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
         error: 'AI vision scan timed out. Please retry or enter the short card code manually.'
       };
     }
-    throw reqErr;
+    const status = reqErr?.status || reqErr?.response?.status;
+    const msg = reqErr?.error?.message || reqErr?.message || '';
+    console.warn('[cardIdentificationService] Groq Vision API error:', status, msg);
+    return {
+      code: null,
+      confidence: 0,
+      error: status
+        ? `AI vision API error (${status}). Please retry or enter the short card code manually.`
+        : 'AI vision request failed. Check internet/API key or enter the short card code manually.'
+    };
   } finally {
     clearTimeout(timeoutId);
   }
 
-  const content = response?.choices?.[0]?.message?.content || '';
+  const rawContent = response?.choices?.[0]?.message?.content || '';
+  const cleanContent = String(rawContent)
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
   let parsed;
   try {
-    parsed = JSON.parse(content);
+    parsed = JSON.parse(cleanContent);
   } catch {
     return {
       code: null,
@@ -145,7 +245,11 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
     };
   }
   return {
-    code: parsed?.code || null,
+    code: parsed?.code || parsed?.printedCode || null,
+    printedCode: parsed?.printedCode || null,
+    title: parsed?.title || null,
+    variant: parsed?.variant || null,
+    effectText: parsed?.effectText || null,
     confidence: Number.isFinite(parsed?.confidence) ? Math.min(1, Math.max(0, parsed.confidence)) : 0,
     candidates: Array.isArray(parsed?.candidates) ? parsed.candidates : [],
     reason: parsed?.reason || '',
@@ -194,13 +298,37 @@ export async function identifyByCameraFrame(imageDataUrl, options = {}) {
     )];
     const confidence = Number.isFinite(raw?.confidence) ? Math.min(1, Math.max(0, raw.confidence)) : 0;
     const primaryResolved = raw?.code ? resolveCanonicalCard(String(raw.code)) : null;
-    const primaryCode = primaryResolved?.status === 'ok' ? primaryResolved.normalizedCode : null;
+    let primaryCode = primaryResolved?.status === 'ok' ? primaryResolved.normalizedCode : null;
+
+    // Deterministic OCR text fallback when the model read printed card title/variant/effect clearly
+    // (critical for physical/digital Action Cards without printed corner code stickers, e.g. FIRE FLAME X1 vs X2)
+    let ocrMatchedCode = null;
+    if (!primaryCode && (raw?.title || raw?.variant || raw?.effectText)) {
+      const ocrMatch = matchCardByOcrText(raw.title, raw.variant, raw.effectText);
+      if (ocrMatch.code) {
+        ocrMatchedCode = ocrMatch.code;
+        primaryCode = ocrMatch.code;
+      } else if (ocrMatch.candidates.length > 1) {
+        const merged = [...new Set([...candidates, ...ocrMatch.candidates])];
+        return {
+          status: 'ambiguous',
+          normalizedCode: null,
+          card: null,
+          source: 'camera',
+          confidence,
+          candidates: merged,
+          error: `Saw "${raw.title || 'card'}", could not tell apart (${merged.join(', ')}). Hold the X1/X2 and effect text closer or enter the code manually.`
+        };
+      }
+    }
+
     const conflictingCandidates = primaryCode
       ? [...new Set([primaryCode, ...candidates])]
       : candidates;
     const hasCandidateConflict = Boolean(primaryCode && conflictingCandidates.length > 1);
+    const effectiveConfidence = ocrMatchedCode ? Math.max(confidence, minConfidence) : confidence;
 
-    if ((!raw?.code || confidence < minConfidence) || hasCandidateConflict) {
+    if ((!primaryCode || effectiveConfidence < minConfidence) || hasCandidateConflict) {
       if (conflictingCandidates.length > 1) {
         return {
           status: 'ambiguous',
@@ -224,12 +352,12 @@ export async function identifyByCameraFrame(imageDataUrl, options = {}) {
       };
     }
 
-    const resolved = resolveCanonicalCard(raw.code);
+    const resolved = resolveCanonicalCard(primaryCode);
     return {
       ...resolved,
       source: 'camera',
-      confidence,
-      reason: raw?.reason || ''
+      confidence: effectiveConfidence,
+      reason: raw?.reason || (ocrMatchedCode ? `Matched printed text: ${[raw.title, raw.variant].filter(Boolean).join(' ')}` : '')
     };
   } catch (err) {
     console.warn('[cardIdentificationService] Vision recognition failed:', err);

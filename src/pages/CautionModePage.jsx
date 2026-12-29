@@ -44,6 +44,7 @@ import { getCardGraphicUrl } from '../game/kontrola/kontrolaAssets';
 import FateCardModal from '../game/components/FateCardModal';
 import CardZoneModal from '../game/components/CardZoneModal';
 import CardActionModal from '../game/components/CardActionModal';
+import CardVerifyModal from '../game/components/CardVerifyModal';
 import DiceRollerModal from '../game/components/DiceRollerModal';
 import KontrolModal from '../game/components/KontrolModal';
 import BlitzModal from '../game/components/BlitzModal';
@@ -85,6 +86,7 @@ export default function CautionModePage() {
   const [syncStatus, setSyncStatus] = useState('');
   const [takenRoomCharacters, setTakenRoomCharacters] = useState([]);
   const [showCardActionModal, setShowCardActionModal] = useState(false);
+  const [showPreviewVerifyModal, setShowPreviewVerifyModal] = useState(false);
   const [actionModalInitialPanel, setActionModalInitialPanel] = useState(null);
   const [playDeckMode, setPlayDeckMode] = usePlayDeckMode();
   const [showDiscardModal, setShowDiscardModal] = useState(false);
@@ -565,6 +567,7 @@ export default function CautionModePage() {
     activeRetreatData ||
     xChangeModalData ||
     showReserveModal ||
+    showPreviewVerifyModal ||
     isFateCardModalOpen ||
     isCautionBurnPromptOpen
   );
@@ -1496,6 +1499,8 @@ export default function CautionModePage() {
                 setRoomGameState(null);
                 setLinkedRoomPlayerId(null);
                 setActiveSession(null);
+                setShowPreviewVerifyModal(false);
+                setTurnError(null);
                 setSyncStatus('');
               }}
               style={{ padding: '6px 12px', fontSize: '0.78rem' }}
@@ -1899,9 +1904,15 @@ export default function CautionModePage() {
                             return;
                           }
                           if (!isMyTurn || matchedPlayer.turnActionCompleted) {
-                            setTurnError('Wait for your turn to scan and play an Action Card.');
+                            setTurnError(
+                              roomGameState?.status === 'setup'
+                                ? 'Match has not started yet — you can scan & check cards now, then play them once your turn begins.'
+                                : 'It is not your turn yet — you can scan & check cards now, then play them on your turn.'
+                            );
+                            setShowPreviewVerifyModal(true);
                             return;
                           }
+                          setTurnError(null);
                           setActionModalInitialPanel('scan');
                           setShowCardActionModal(true);
                         }}
@@ -1964,9 +1975,15 @@ export default function CautionModePage() {
                               return;
                             }
                             if (!isMyTurn || matchedPlayer.turnActionCompleted) {
-                              setTurnError('Wait for your turn to scan and play an Action Card.');
+                              setTurnError(
+                                roomGameState?.status === 'setup'
+                                  ? 'Match has not started yet — you can scan & check cards now, then play them once your turn begins.'
+                                  : 'It is not your turn yet — you can scan & check cards now, then play them on your turn.'
+                              );
+                              setShowPreviewVerifyModal(true);
                               return;
                             }
+                            setTurnError(null);
                             setActionModalInitialPanel('scan');
                             setShowCardActionModal(true);
                           }}
@@ -2006,6 +2023,30 @@ export default function CautionModePage() {
                       <span>{playDeckMode === 'physical' ? '✨ FATE SCAN' : `✨ FATE CARDS (${matchedPlayer.fateCardsHand?.length || 0})`}</span>
                     </button>
                   </div>
+                  {turnError && (
+                    <div style={{
+                      padding: '8px 12px',
+                      borderRadius: '10px',
+                      background: 'rgba(251, 200, 13, 0.12)',
+                      border: '1px solid rgba(251, 200, 13, 0.55)',
+                      color: '#fde047',
+                      fontSize: '0.8rem',
+                      fontWeight: '700',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px'
+                    }}>
+                      <span>ℹ️ {turnError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setTurnError(null)}
+                        style={{ background: 'none', border: 'none', color: '#fde047', fontWeight: '900', cursor: 'pointer', fontSize: '0.95rem', lineHeight: 1 }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2558,8 +2599,8 @@ export default function CautionModePage() {
           </div>
         )}
 
-        {/* Always-visible Bottom Action & Fate Card Row (matching Kontrola Mode) */}
-        {isJoined && matchedPlayer && (
+        {/* Always-visible Bottom Action & Fate Card Row (Digital Hand mode only — Physical Mode uses the single Scan bar above) */}
+        {isJoined && matchedPlayer && playDeckMode !== 'physical' && (
           <div
             className="caution-panel"
             style={{
@@ -2594,9 +2635,15 @@ export default function CautionModePage() {
                       return;
                     }
                     if (!isMyTurn || matchedPlayer.turnActionCompleted) {
-                      setTurnError('Wait for your turn to scan and play an Action Card.');
+                      setTurnError(
+                        roomGameState?.status === 'setup'
+                          ? 'Match has not started yet — you can scan & check cards now, then play them once your turn begins.'
+                          : 'It is not your turn yet — you can scan & check cards now, then play them on your turn.'
+                      );
+                      setShowPreviewVerifyModal(true);
                       return;
                     }
+                    setTurnError(null);
                     setActionModalInitialPanel('scan');
                     setShowCardActionModal(true);
                   }}
@@ -3034,6 +3081,21 @@ export default function CautionModePage() {
           onClose={() => setShowCardZoneModal(false)}
         />
       )}
+
+      <CardVerifyModal
+        isOpen={showPreviewVerifyModal}
+        onClose={() => setShowPreviewVerifyModal(false)}
+        mode="action"
+        actionHand={playDeckMode === 'physical' ? [] : (matchedPlayer?.actionCardsHand || [])}
+        allowNonHandStaging={false}
+        onConfirmVerifiedCard={({ canonicalCard }) => {
+          setTurnError(
+            roomGameState?.status === 'setup'
+              ? `Verified ${canonicalCard.code} (${canonicalCard.name}) — match has not started yet. Play it once your turn begins.`
+              : `Verified ${canonicalCard.code} (${canonicalCard.name}) — wait for your turn to play it.`
+          );
+        }}
+      />
 
       {isFateCardModalOpen && matchedPlayer && (
         <FateCardModal

@@ -26,6 +26,7 @@ export function CardVerifyPanel({
   const [result, setResult] = useState(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [scanStatusText, setScanStatusText] = useState('');
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -113,10 +114,12 @@ export function CardVerifyPanel({
       setManualCode('');
       setIsScanning(false);
       setCameraError('');
+      setScanStatusText('');
       return;
     }
     setResult(null);
     setIsScanning(false);
+    setScanStatusText('');
     if (activeTab === 'camera') {
       startCamera();
     } else {
@@ -224,7 +227,7 @@ export function CardVerifyPanel({
 
       const canvas = canvasRef.current || document.createElement('canvas');
       canvasRef.current = canvas;
-      const maxDim = 960;
+      const maxDim = 1280;
       const scale = Math.min(1, maxDim / Math.max(video.videoWidth || 640, video.videoHeight || 480));
       canvas.width = Math.max(1, Math.round((video.videoWidth || 640) * scale));
       canvas.height = Math.max(1, Math.round((video.videoHeight || 480) * scale));
@@ -241,16 +244,21 @@ export function CardVerifyPanel({
         return;
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
 
+      if (isAutoTrigger && mountedRef.current && scanId === scanReqRef.current) {
+        setScanStatusText('Auto-scanning card frame…');
+      }
       const identified = await cardIdentificationService.identifyByCameraFrame(dataUrl);
       if (!mountedRef.current || scanId !== scanReqRef.current || activeTabRef.current !== 'camera') {
         return;
       }
-      // During background auto-scan, ignore empty/unrecognized frames silently until a card is actually spotted
+      // During background auto-scan, show concise status for unknown frames instead of failing silently
       if (isAutoTrigger && identified.status === 'unknown') {
+        setScanStatusText(identified.error || 'No card clearly recognized yet — hold flat, avoid glare, and fill the frame.');
         return;
       }
+      setScanStatusText('');
       if (evaluateResult(identified)) {
         soundFX?.playCard?.();
       }
@@ -521,6 +529,20 @@ export function CardVerifyPanel({
                 {autoScan ? 'AUTO-SCAN: ON' : 'AUTO-SCAN: OFF'}
               </button>
             </div>
+            {cameraActive && scanStatusText && !result && (
+              <div style={{
+                marginTop: '8px',
+                padding: '7px 10px',
+                borderRadius: '8px',
+                background: 'rgba(0, 240, 255, 0.08)',
+                border: '1px solid rgba(0, 240, 255, 0.28)',
+                color: '#bae6fd',
+                fontSize: '0.74rem',
+                lineHeight: 1.35
+              }}>
+                {scanStatusText}
+              </div>
+            )}
           </div>
         )}
 
