@@ -92,15 +92,15 @@
 
 .caution-title-group {
   text-align: center;
-  flex: 1;
+  flex: 1 1 260px;
   min-width: 0;
 }
 
 .caution-title {
   font-family: 'Bebas Neue', 'Orbitron', sans-serif;
-  font-size: clamp(1.15rem, 2.5vw, 1.65rem);
+  font-size: clamp(1.05rem, 2vw, 1.5rem);
   font-weight: 900;
-  letter-spacing: 1.5px;
+  letter-spacing: 1.2px;
   color: #FBC80D;
   text-shadow: 0 0 16px rgba(251, 200, 13, 0.45);
   display: flex;
@@ -108,9 +108,8 @@
   gap: 8px;
   justify-content: center;
   text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-wrap: wrap;
+  line-height: 1.15;
 }
 
 .caution-subtitle {
@@ -120,13 +119,12 @@
   letter-spacing: 0.5px;
 }
 
-/* Main Full-Width Content Area */
+/* Main Full-Width Content Area (no z-index stacking context so fixed modals sit above header) */
 .caution-content-area {
   width: 100%;
   max-width: 1600px;
   margin: 0 auto;
   position: relative;
-  z-index: 1;
 }
 
 .caution-panel {

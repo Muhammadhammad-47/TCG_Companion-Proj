@@ -223,8 +223,10 @@ export default function FateCardModal({
               }}>
                 FATE CARDS (フェイトカード)
               </h2>
-              <div style={{ fontSize: '0.8rem', color: '#c084fc', marginTop: '2px' }}>
-                Hand: {fateCards.length} Card{fateCards.length === 1 ? '' : 's'} Held • Claimed via Combat Doubles
+              <div style={{ fontSize: '0.8rem', color: isPhysicalMode ? '#86efac' : '#c084fc', marginTop: '2px' }}>
+                {isPhysicalMode
+                  ? 'Physical Fate Mode · Scan or enter printed card code'
+                  : `Hand: ${fateCards.length} Card${fateCards.length === 1 ? '' : 's'} Held • Claimed via Combat Doubles`}
               </div>
             </div>
           </div>

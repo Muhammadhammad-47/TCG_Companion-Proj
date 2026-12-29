@@ -6,6 +6,7 @@ import { resolveDiceCombat, advanceTurn, checkZombieStatus, drawRandomCards, res
 import { tradeWithAlly, generatePurchasedCharacterMoves, createExileRelationship } from '../kontrola/KontrolaEngine';
 import { soundFX } from '../utils/audio';
 import { usePlayDeckMode } from '../utils/playDeckMode';
+import DeckModeToggle from './DeckModeToggle';
 import { createGameRoom, updateGameRoom, fetchGameRoom, subscribeToGameRoom } from '../../services/roomService';
 import { matchConsoleLogService } from '../../services/matchConsoleLogService';
 import WinnerModal from './WinnerModal';
@@ -47,7 +48,7 @@ import {
   Clock, Play, Heart, Trophy, Crown, Dices,
   MessageSquare, Eye, Layers, ScrollText, FlaskConical,
   Maximize2, Minimize2, Sparkles, ChevronRight, Activity,
-  X, Send, CheckCircle2, Flame, RefreshCw, AlertTriangle, HelpCircle, Trash2, Upload, ShoppingBag, Lock, ArrowLeft, QrCode
+  X, Send, CheckCircle2, Flame, RefreshCw, AlertTriangle, HelpCircle, Trash2, Upload, ShoppingBag, Lock, ArrowLeft, Camera
 } from 'lucide-react';
 
 export default function BattleArena({
@@ -537,6 +538,7 @@ export default function BattleArena({
           isDefeated: false,
           hp: reviveModalData.reviveHP,
           poisonCards: 0,
+          poisonCount: 0,
           burnCount: 0,
           sleepTurns: 0,
           isZombie: false,
@@ -1166,6 +1168,7 @@ export default function BattleArena({
           } : {}),
           ...(p.sacredProtection && !result.isTie ? { sacredProtection: false } : {}),
           poisonCards: nextPoison,
+          poisonCount: nextPoison,
           justPoisoned: targetPoisonChange > 0 ? true : p.justPoisoned,
           burnCount: nextBurn,
           fateCardsHand: result?.defDoubles ? [...(p.fateCardsHand || []), generateFateDeck()[0]] : (p.fateCardsHand || []),
@@ -1562,6 +1565,7 @@ export default function BattleArena({
           const removeCount = cardName?.includes('FULL') ? 99 : (cardName?.includes('X2') ? 2 : 1);
           const prevPoison = updated.poisonCards || 0;
           updated.poisonCards = Math.max(0, prevPoison - removeCount);
+          updated.poisonCount = updated.poisonCards;
           const curedCount = prevPoison - updated.poisonCards;
           soundFX.playHeal();
           logText = `Used Antidote: -${curedCount} Poison card(s)`;
@@ -1584,6 +1588,7 @@ export default function BattleArena({
           const totalInitialDmg = initialDmg + weaknessPenalty;
 
           updated.poisonCards = (updated.poisonCards || 0) + stacks;
+          updated.poisonCount = updated.poisonCards;
           updated.justPoisoned = true; // Protect against immediate double-dip on turn start
           updated.hp = Math.max(0, updated.hp - totalInitialDmg);
           if (updated.hp === 0 && updated.poisonCards < GAME_LIMITS.ZOMBIE_POISON_TRIGGER) {
@@ -2314,11 +2319,12 @@ export default function BattleArena({
 
     const updatedPlayers = players.map(p => {
       if (p.id === activePlayer.id) {
-        let newHand = p.actionCardsHand || [];
-        // Remove the discarded card
-        newHand = newHand.filter(c => c.instanceId !== cardToDiscard.instanceId);
-        // Draw a new card
-        newHand.push(...drawRandomCards(1));
+        const prevHand = p.actionCardsHand || [];
+        let newHand = prevHand.filter(c => c.instanceId !== cardToDiscard.instanceId);
+        // Draw a replacement card only if a card was actually removed from the digital hand
+        if (newHand.length < prevHand.length) {
+          newHand.push(...drawRandomCards(1));
+        }
 
         return {
           ...p,
@@ -2769,24 +2775,6 @@ export default function BattleArena({
             <button
               className="btn-hud-undo"
               onClick={() => {
-                const nextMode = playDeckMode === 'physical' ? 'digital' : 'physical';
-                soundFX?.playClick?.();
-                setPlayDeckMode(nextMode);
-              }}
-              style={{
-                borderColor: playDeckMode === 'physical' ? '#39ff14' : 'rgba(0, 240, 255, 0.5)',
-                color: playDeckMode === 'physical' ? '#86efac' : '#7dd3fc',
-                background: playDeckMode === 'physical' ? 'rgba(57, 255, 20, 0.14)' : 'rgba(0, 240, 255, 0.08)'
-              }}
-              title="Toggle per-device deck mode: Digital Hand vs Physical Cards (saved locally)"
-            >
-              <QrCode size={15} />
-              <span>{playDeckMode === 'physical' ? 'PHYSICAL' : 'DIGITAL'}</span>
-            </button>
-
-            <button
-              className="btn-hud-undo"
-              onClick={() => {
                 setFateModalInitialPanel(playDeckMode === 'physical' ? 'scan' : 'hand');
                 setIsFateCardModalOpen(true);
               }}
@@ -2932,10 +2920,12 @@ export default function BattleArena({
                 })}
               </div>
 
-              <button className="btn-view-card-zone" onClick={() => setShowCardZoneModal(true)}>
-                <Layers size={16} />
-                <span>10 ACTION CARDS ZONE</span>
-              </button>
+              {playDeckMode !== 'physical' && (
+                <button className="btn-view-card-zone" onClick={() => setShowCardZoneModal(true)}>
+                  <Layers size={16} />
+                  <span>10 ACTION CARDS ZONE</span>
+                </button>
+              )}
             </div>
 
             {/* Active Status Effects Panel */}
@@ -3426,62 +3416,150 @@ export default function BattleArena({
                 </div>
               )}
 
+              <div style={{ width: '100%', maxWidth: '760px', marginTop: '14px' }}>
+                <DeckModeToggle
+                  mode={playDeckMode}
+                  variant="banner"
+                  onChange={(nextMode) => {
+                    soundFX?.playClick?.();
+                    setPlayDeckMode(nextMode);
+                  }}
+                />
+              </div>
+
               <div
                 className="hand-cards-deck"
                 style={{
-                  margin: '18px 0 6px 0',
+                  margin: '10px 0 6px 0',
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
                   gap: '8px',
                   width: '100%',
                   maxWidth: '760px'
                 }}
               >
-                <button
-                  className="btn-play-card-cta"
-                  disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
-                  onClick={() => {
-                    setActionModalInitialPanel(playDeckMode === 'physical' ? 'scan' : 'hand');
-                    setShowCardActionModal(true);
-                  }}
-                  style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #FBC80D, #0077ff)', color: '#000', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
-                >
-                  <Swords size={16} />
-                  <span>{playDeckMode === 'physical' ? 'USE PHYSICAL CARD' : 'PLAY ACTION CARD'}</span>
-                </button>
-
-                <button
-                  className="btn-play-card-cta"
-                  disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
-                  onClick={() => {
-                    soundFX?.playClick?.();
-                    setActionModalInitialPanel('scan');
-                    setShowCardActionModal(true);
-                  }}
-                  style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #00f0ff, #00c853)', color: '#03121a', fontWeight: '900', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
-                  title="Open directly to inline code entry / camera scan (1-popup flow)"
-                >
-                  <QrCode size={16} />
-                  <span>SCAN CARD</span>
-                </button>
-
-                {playDeckMode !== 'physical' && (
+                {playDeckMode === 'physical' ? (
                   <button
                     className="btn-play-card-cta"
                     disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
-                    onClick={() => setShowDiscardModal(true)}
-                    style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #999999, #666666)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                    onClick={() => {
+                      soundFX?.playClick?.();
+                      setActionModalInitialPanel('scan');
+                      setShowCardActionModal(true);
+                    }}
+                    style={{
+                      opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1,
+                      cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer',
+                      padding: '12px 14px',
+                      fontSize: '0.84rem',
+                      background: 'linear-gradient(90deg, #39ff14, #00f0ff)',
+                      color: '#03121a',
+                      fontWeight: '900',
+                      borderRadius: '10px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '7px',
+                      lineHeight: 1.2,
+                      textAlign: 'center'
+                    }}
+                    title="Open directly to inline code entry / camera scan (1-popup flow)"
                   >
-                    <Trash2 size={16} />
-                    <span>DISCARD CARD</span>
+                    <Camera size={16} style={{ flexShrink: 0 }} />
+                    <span>SCAN / ENTER PHYSICAL CARD</span>
                   </button>
+                ) : (
+                  <>
+                    <button
+                      className="btn-play-card-cta"
+                      disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
+                      onClick={() => {
+                        setActionModalInitialPanel('hand');
+                        setShowCardActionModal(true);
+                      }}
+                      style={{
+                        opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1,
+                        cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer',
+                        padding: '12px 12px',
+                        fontSize: '0.82rem',
+                        background: 'linear-gradient(90deg, #FBC80D, #0077ff)',
+                        color: '#000',
+                        fontWeight: 'bold',
+                        borderRadius: '10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        lineHeight: 1.2,
+                        textAlign: 'center'
+                      }}
+                    >
+                      <Swords size={16} style={{ flexShrink: 0 }} />
+                      <span>PLAY ACTION CARD</span>
+                    </button>
+
+                    <button
+                      className="btn-play-card-cta"
+                      disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
+                      onClick={() => {
+                        soundFX?.playClick?.();
+                        setActionModalInitialPanel('scan');
+                        setShowCardActionModal(true);
+                      }}
+                      style={{
+                        opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1,
+                        cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer',
+                        padding: '12px 12px',
+                        fontSize: '0.82rem',
+                        background: 'linear-gradient(90deg, #00f0ff, #00c853)',
+                        color: '#03121a',
+                        fontWeight: '900',
+                        borderRadius: '10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        lineHeight: 1.2,
+                        textAlign: 'center'
+                      }}
+                      title="Open directly to inline code entry / camera scan (1-popup flow)"
+                    >
+                      <Camera size={16} style={{ flexShrink: 0 }} />
+                      <span>SCAN CARD</span>
+                    </button>
+
+                    <button
+                      className="btn-play-card-cta"
+                      disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
+                      onClick={() => setShowDiscardModal(true)}
+                      style={{
+                        opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1,
+                        cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer',
+                        padding: '12px 12px',
+                        fontSize: '0.82rem',
+                        background: 'linear-gradient(90deg, #999999, #666666)',
+                        color: '#fff',
+                        fontWeight: 'bold',
+                        borderRadius: '10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        lineHeight: 1.2,
+                        textAlign: 'center'
+                      }}
+                    >
+                      <Trash2 size={16} style={{ flexShrink: 0 }} />
+                      <span>DISCARD CARD</span>
+                    </button>
+                  </>
                 )}
 
                 {!activePlayer.claimedTurnET && !isCautionPlayersTurn && (
                   <button
                     className="btn-play-card-cta"
                     onClick={handleClaimTurnET}
-                    style={{ padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #FBC80D, #ffaa00)', color: '#000', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                    style={{ padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #FBC80D, #ffaa00)', color: '#000', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', lineHeight: 1.2, textAlign: 'center' }}
                   >
                     <Zap size={16} />
                     <span>CLAIM +1 ET</span>
@@ -3507,7 +3585,8 @@ export default function BattleArena({
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '6px',
-                    whiteSpace: 'nowrap',
+                    lineHeight: 1.2,
+                    textAlign: 'center',
                     boxShadow: activePlayer.reserveUnlocked ? '0 0 10px rgba(16, 185, 129, 0.4)' : 'none'
                   }}
                   title={activePlayer.reserveUnlocked ? `Recover Reserve Energy (${activePlayer.reserveHp || 0} HP available, Cost: 2 ET)` : "Reserve Energy Locked. Scan QR Code to release reserve."}
