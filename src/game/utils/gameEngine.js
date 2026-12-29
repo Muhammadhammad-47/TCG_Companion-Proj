@@ -761,9 +761,12 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
   if (actorIdx === -1) return { players, effectLog: '' };
   const actor = nextPlayers[actorIdx];
 
-  const cardIdx = actor.fateCardsHand.findIndex(
-    c => (c.instanceId && card.instanceId && c.instanceId === card.instanceId) || c.cardNumber === card.cardNumber
-  );
+  const cardIdx = actor.fateCardsHand.findIndex((c) => {
+    if (card?.isPhysicalVerified) {
+      return Boolean(c.instanceId && card.instanceId && c.instanceId === card.instanceId);
+    }
+    return (c.instanceId && card.instanceId && c.instanceId === card.instanceId) || c.cardNumber === card.cardNumber;
+  });
   if (cardIdx !== -1) {
     actor.fateCardsHand.splice(cardIdx, 1);
   }

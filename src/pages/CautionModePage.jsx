@@ -50,6 +50,7 @@ import ReserveEnergyModal from '../game/components/ReserveEnergyModal';
 import XChangeModal from '../game/components/XChangeModal';
 import RetreatModal from '../game/components/RetreatModal';
 import { soundFX } from '../game/utils/audio';
+import { usePlayDeckMode } from '../game/utils/playDeckMode';
 import { StoreModal } from '../components/StoreModal';
 import QRScannerModal from '../components/QRScannerModal';
 
@@ -82,6 +83,8 @@ export default function CautionModePage() {
   const [syncStatus, setSyncStatus] = useState('');
   const [takenRoomCharacters, setTakenRoomCharacters] = useState([]);
   const [showCardActionModal, setShowCardActionModal] = useState(false);
+  const [actionModalInitialPanel, setActionModalInitialPanel] = useState(null);
+  const [playDeckMode, setPlayDeckMode] = usePlayDeckMode();
   const [showDiscardModal, setShowDiscardModal] = useState(false);
   const [showReserveModal, setShowReserveModal] = useState(false);
   const [isTurnModalMinimized, setIsTurnModalMinimized] = useState(false);
@@ -965,8 +968,10 @@ export default function CautionModePage() {
           }
           amtText = `+${amount || 25} Shield`;
         } else if (type === 'antidote') {
-          const cured = Math.min(p.poisonCards || 0, amount || 1);
-          nextP.poisonCards = Math.max(0, (p.poisonCards || 0) - (amount || 1));
+          const upperAntidoteName = (cardName || '').toUpperCase();
+          const removeCount = upperAntidoteName.includes('FULL') ? 99 : (upperAntidoteName.includes('X2') ? 2 : (amount || 1));
+          const cured = Math.min(p.poisonCards || 0, removeCount);
+          nextP.poisonCards = Math.max(0, (p.poisonCards || 0) - removeCount);
           amtText = `-${cured} Poison`;
           logText = `Used ${cardName || 'Antidote'} (removed ${cured} Poison)`;
         } else if (type === 'time_machine') {
@@ -1321,10 +1326,12 @@ export default function CautionModePage() {
     const isSameCard = (a, b) => (a?.instanceId && b?.instanceId) ? a.instanceId === b.instanceId : a === b;
     const updatedPlayers = roomPlayers.map(p => {
       if (String(p.id) === String(matchedPlayer.id)) {
-        let newHand = (p.actionCardsHand || []).filter(
+        const prevHand = p.actionCardsHand || [];
+        const removedPlayedCard = Boolean(playedId && prevHand.some(c => c.instanceId === playedId));
+        let newHand = prevHand.filter(
           c => !isSameCard(c, exchangeData.attackerCard) && (!playedId || c.instanceId !== playedId)
         );
-        if (playedId) newHand.push(...drawRandomCards(1));
+        if (removedPlayedCard) newHand.push(...drawRandomCards(1));
         newHand.push(exchangeData.defenderCard);
         return {
           ...p,
@@ -1373,8 +1380,11 @@ export default function CautionModePage() {
       if (String(p.id) === String(playerId)) {
         let newHand = p.actionCardsHand || [];
         if (playedInstanceId) {
+          const prevLen = newHand.length;
           newHand = newHand.filter(c => c.instanceId !== playedInstanceId);
-          newHand.push(...drawRandomCards(1));
+          if (newHand.length < prevLen) {
+            newHand.push(...drawRandomCards(1));
+          }
         } else {
           const retreatCardIdx = newHand.findIndex(c => (c.name || c.id || '').toUpperCase().includes('RETREAT'));
           if (retreatCardIdx !== -1) {
@@ -1469,7 +1479,29 @@ export default function CautionModePage() {
 
         {/* Right HUD Status / Disconnect */}
         {isJoined ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <button
+              className="caution-secondary-btn"
+              onClick={() => {
+                const nextMode = playDeckMode === 'physical' ? 'digital' : 'physical';
+                soundFX?.playClick?.();
+                setPlayDeckMode(nextMode);
+              }}
+              style={{
+                padding: '6px 12px',
+                fontSize: '0.78rem',
+                fontWeight: '800',
+                borderColor: playDeckMode === 'physical' ? '#39ff14' : 'rgba(0, 240, 255, 0.5)',
+                color: playDeckMode === 'physical' ? '#86efac' : '#7dd3fc',
+                background: playDeckMode === 'physical' ? 'rgba(57, 255, 20, 0.14)' : 'rgba(0, 240, 255, 0.08)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+              title="Toggle per-device deck mode: Digital Hand vs Physical Cards (saved locally)"
+            >
+              <QrCode size={13} /> {playDeckMode === 'physical' ? 'PHYSICAL MODE' : 'DIGITAL MODE'}
+            </button>
             <span className="badge-digital" style={{ background: 'rgba(57, 255, 20, 0.12)', borderColor: '#39ff14', color: '#39ff14' }}>
               <Lock size={13} /> #{connectedRoomCode || activeSession?.code} · VIEW-ONLY
             </span>
@@ -1864,13 +1896,21 @@ export default function CautionModePage() {
 
               {/* Persistent Action Cards & Fate Cards Bar (available anytime, matching Kontrola & Score Calculator) */}
               {matchedPlayer && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
                   <button
                     className="caution-cta-btn"
                     onClick={() => {
                       soundFX?.playMenuSelect?.();
+                      if (hasUsedSessionActionCard) {
+                        setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
+                        if (playDeckMode !== 'physical') setShowCardZoneModal(true);
+                        return;
+                      }
                       if (isMyTurn && !matchedPlayer.turnActionCompleted) {
+                        setActionModalInitialPanel(playDeckMode === 'physical' ? 'scan' : 'hand');
                         setShowCardActionModal(true);
+                      } else if (playDeckMode === 'physical') {
+                        setTurnError('Wait for your turn to play a physical Action Card.');
                       } else {
                         setShowCardZoneModal(true);
                       }
@@ -1879,15 +1919,48 @@ export default function CautionModePage() {
                       background: 'linear-gradient(90deg, #FBC80D 0%, #00f0ff 100%)',
                       color: '#03060f',
                       padding: '12px 16px',
-                      fontSize: '0.96rem',
+                      fontSize: '0.92rem',
                       fontWeight: '900',
-                      letterSpacing: '0.6px',
+                      letterSpacing: '0.5px',
                       boxShadow: '0 0 20px rgba(0, 240, 255, 0.35), 0 4px 14px rgba(251, 200, 13, 0.35)',
                       justifyContent: 'center'
                     }}
                   >
                     <Swords size={17} />
-                    <span>USE ACTION CARD ({matchedPlayer.actionCardsHand?.length || 0})</span>
+                    <span>{playDeckMode === 'physical' ? 'USE PHYSICAL CARD' : `USE ACTION CARD (${matchedPlayer.actionCardsHand?.length || 0})`}</span>
+                  </button>
+                  <button
+                    className="caution-cta-btn"
+                    onClick={() => {
+                      soundFX?.playClick?.();
+                      if (hasUsedSessionActionCard) {
+                        setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
+                        return;
+                      }
+                      if (!isMyTurn || matchedPlayer.turnActionCompleted) {
+                        setTurnError('Wait for your turn to scan and play an Action Card.');
+                        return;
+                      }
+                      setActionModalInitialPanel('scan');
+                      setShowCardActionModal(true);
+                    }}
+                    disabled={hasUsedSessionActionCard}
+                    style={{
+                      background: hasUsedSessionActionCard
+                        ? 'rgba(255,255,255,0.08)'
+                        : 'linear-gradient(90deg, #00f0ff 0%, #00c853 100%)',
+                      color: hasUsedSessionActionCard ? '#94a3b8' : '#03121a',
+                      padding: '12px 14px',
+                      fontSize: '0.9rem',
+                      fontWeight: '900',
+                      letterSpacing: '0.5px',
+                      justifyContent: 'center',
+                      cursor: hasUsedSessionActionCard ? 'not-allowed' : 'pointer'
+                    }}
+                    title="Open directly to inline code entry / camera scan (1-popup flow)"
+                  >
+                    <QrCode size={16} />
+                    <span>SCAN CARD</span>
                   </button>
                   <button
                     className="caution-secondary-btn"
@@ -1897,12 +1970,12 @@ export default function CautionModePage() {
                       background: 'rgba(168, 85, 247, 0.16)',
                       color: '#e9d5ff',
                       padding: '12px 16px',
-                      fontSize: '0.92rem',
+                      fontSize: '0.9rem',
                       fontWeight: '800',
                       justifyContent: 'center'
                     }}
                   >
-                    <span>✨ FATE CARDS ({matchedPlayer.fateCardsHand?.length || 0})</span>
+                    <span>{playDeckMode === 'physical' ? '✨ FATE SCAN' : `✨ FATE CARDS (${matchedPlayer.fateCardsHand?.length || 0})`}</span>
                   </button>
                 </div>
               )}
@@ -2109,22 +2182,51 @@ export default function CautionModePage() {
                             setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
                             return;
                           }
+                          setActionModalInitialPanel(playDeckMode === 'physical' ? 'scan' : 'hand');
                           setShowCardActionModal(true);
                         }}
                         style={{ opacity: (matchedPlayer?.turnActionCompleted || hasUsedSessionActionCard) ? 0.45 : 1 }}
                       >
                         <Swords size={15} />
-                        <span>{hasUsedSessionActionCard ? '🚫 1 ACTION CARD USED' : 'PLAY ACTION CARD'}</span>
+                        <span>{hasUsedSessionActionCard ? '🚫 1 ACTION CARD USED' : (playDeckMode === 'physical' ? 'USE PHYSICAL CARD' : 'PLAY ACTION CARD')}</span>
                       </button>
 
                       <button
-                        className="caution-secondary-btn"
-                        disabled={Boolean(matchedPlayer?.turnActionCompleted)}
-                        onClick={() => setShowDiscardModal(true)}
-                        style={{ opacity: matchedPlayer?.turnActionCompleted ? 0.45 : 1 }}
+                        className="caution-cta-btn"
+                        disabled={Boolean(matchedPlayer?.turnActionCompleted) || hasUsedSessionActionCard}
+                        onClick={() => {
+                          soundFX?.playClick?.();
+                          if (hasUsedSessionActionCard) {
+                            setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
+                            return;
+                          }
+                          setActionModalInitialPanel('scan');
+                          setShowCardActionModal(true);
+                        }}
+                        style={{
+                          background: (matchedPlayer?.turnActionCompleted || hasUsedSessionActionCard)
+                            ? 'rgba(255,255,255,0.08)'
+                            : 'linear-gradient(90deg, #00f0ff 0%, #00c853 100%)',
+                          color: (matchedPlayer?.turnActionCompleted || hasUsedSessionActionCard) ? '#94a3b8' : '#03121a',
+                          fontWeight: '900',
+                          opacity: (matchedPlayer?.turnActionCompleted || hasUsedSessionActionCard) ? 0.45 : 1
+                        }}
+                        title="Open directly to inline code entry / camera scan (1-popup flow)"
                       >
-                        <span>🗑️ DISCARD CARD</span>
+                        <QrCode size={15} />
+                        <span>SCAN CARD</span>
                       </button>
+
+                      {playDeckMode !== 'physical' && (
+                        <button
+                          className="caution-secondary-btn"
+                          disabled={Boolean(matchedPlayer?.turnActionCompleted)}
+                          onClick={() => setShowDiscardModal(true)}
+                          style={{ opacity: matchedPlayer?.turnActionCompleted ? 0.45 : 1 }}
+                        >
+                          <span>🗑️ DISCARD CARD</span>
+                        </button>
+                      )}
 
                       {!matchedPlayer?.claimedTurnET && (
                         <button
@@ -2403,15 +2505,81 @@ export default function CautionModePage() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
               <span style={{ fontSize: '0.84rem', fontWeight: '900', color: isMyTurn ? '#39ff14' : '#00f0ff', letterSpacing: '0.6px' }}>
-                🃏 YOUR ACTION &amp; FATE CARDS ({matchedPlayer.actionCardsHand?.length || 0} Action · {matchedPlayer.fateCardsHand?.length || 0} Fate)
+                {playDeckMode === 'physical'
+                  ? '📷 PHYSICAL CARDS MODE · DIGITAL HAND HIDDEN'
+                  : `🃏 YOUR ACTION & FATE CARDS (${matchedPlayer.actionCardsHand?.length || 0} Action · ${matchedPlayer.fateCardsHand?.length || 0} Fate)`}
               </span>
               <span style={{ fontSize: '0.75rem', color: hasUsedSessionActionCard ? '#ff8fa3' : '#94a3b8', fontWeight: hasUsedSessionActionCard ? '800' : 'normal' }}>
                 {hasUsedSessionActionCard
                   ? '🚫 Session limit reached (1 Action Card used) · View-only'
-                  : (isMyTurn ? 'Tap any card to play it immediately (1/session)' : 'View your hand anytime · 1 Action Card per session')}
+                  : (playDeckMode === 'physical'
+                      ? 'Scan or enter your physical card code (1 Action Card/session)'
+                      : (isMyTurn ? 'Tap any card to play it immediately (1/session)' : 'View your hand anytime · 1 Action Card per session'))}
               </span>
             </div>
 
+            {playDeckMode === 'physical' ? (
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => {
+                    soundFX?.playClick?.();
+                    if (hasUsedSessionActionCard) {
+                      setTurnError('Caution Mode limit: You can only play 1 Action Card per session.');
+                      return;
+                    }
+                    if (!isMyTurn || matchedPlayer.turnActionCompleted) {
+                      setTurnError('Wait for your turn to scan and play an Action Card.');
+                      return;
+                    }
+                    setActionModalInitialPanel('scan');
+                    setShowCardActionModal(true);
+                  }}
+                  disabled={hasUsedSessionActionCard}
+                  style={{
+                    flex: '1 1 220px',
+                    padding: '12px 16px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    background: hasUsedSessionActionCard
+                      ? 'rgba(255,255,255,0.08)'
+                      : 'linear-gradient(90deg, #00f0ff, #00c853)',
+                    color: hasUsedSessionActionCard ? '#94a3b8' : '#03121a',
+                    fontWeight: '900',
+                    fontSize: '0.88rem',
+                    cursor: hasUsedSessionActionCard ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px'
+                  }}
+                >
+                  <QrCode size={16} /> SCAN / ENTER ACTION CARD
+                </button>
+                <button
+                  onClick={() => {
+                    soundFX?.playMenuSelect?.();
+                    setIsFateCardModalOpen(true);
+                  }}
+                  style={{
+                    flex: '1 1 220px',
+                    padding: '12px 16px',
+                    borderRadius: '10px',
+                    border: '1.5px solid #c084fc',
+                    background: 'rgba(168, 85, 247, 0.16)',
+                    color: '#e9d5ff',
+                    fontWeight: '900',
+                    fontSize: '0.88rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px'
+                  }}
+                >
+                  <span>✨ SCAN / ENTER FATE CARD</span>
+                </button>
+              </div>
+            ) : (
             <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '6px' }}>
               {(matchedPlayer.actionCardsHand || []).map((card, idx) => {
                 const cardImgUrl = getCardGraphicUrl(card.name);
@@ -2508,6 +2676,7 @@ export default function CautionModePage() {
                 </button>
               ))}
             </div>
+            )}
           </div>
         )}
       </main>
@@ -2625,9 +2794,12 @@ export default function CautionModePage() {
         <CardActionModal
           activePlayer={matchedPlayer}
           allPlayers={roomPlayers}
+          playMode={playDeckMode}
+          initialPanel={actionModalInitialPanel}
           initialSelectedInstanceId={preselectedActionCardId}
           onClose={() => {
             setShowCardActionModal(false);
+            setActionModalInitialPanel(null);
             setPreselectedActionCardId(null);
           }}
           onInitiateCombat={handleCautionInitiateCombat}
@@ -2800,6 +2972,8 @@ export default function CautionModePage() {
       {isFateCardModalOpen && matchedPlayer && (
         <FateCardModal
           isOpen={isFateCardModalOpen}
+          playMode={playDeckMode}
+          initialPanel={playDeckMode === 'physical' ? 'scan' : 'hand'}
           onClose={() => {
             setIsFateCardModalOpen(false);
             setFateCardJustDrawn(false);

@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Sparkles, Target, Dices, AlertTriangle, Shield, Check, Flame, Skull } from 'lucide-react';
 import { getFateCardImageUrl, FATE_CARDS } from '../data/fateCards';
 import { soundFX } from '../utils/audio';
-import CardVerifyModal from './CardVerifyModal';
+import { CardVerifyPanel } from './CardVerifyModal';
 
 export default function FateCardModal({
   isOpen,
@@ -14,9 +14,17 @@ export default function FateCardModal({
   isMandatory = false,
   mandatoryCard = null,
   onPlayFateCard,
-  onDrawFateCard
+  onDrawFateCard,
+  playMode = 'digital',
+  initialPanel = null
 }) {
-  const [selectedCard, setSelectedCard] = useState(mandatoryCard || fateCards[0] || null);
+  const isPhysicalMode = playMode === 'physical' && !isMandatory;
+  const [selectedCard, setSelectedCard] = useState(
+    isPhysicalMode ? null : (mandatoryCard || fateCards[0] || null)
+  );
+  const [activePanel, setActivePanel] = useState(
+    isPhysicalMode ? 'scan' : (initialPanel === 'scan' && !isMandatory ? 'scan' : 'hand')
+  );
   const [selectedTargetId, setSelectedTargetId] = useState(
     allPlayers.find(p => p.id !== currentPlayerId)?.id || ''
   );
@@ -24,15 +32,44 @@ export default function FateCardModal({
   const [isRollingDice, setIsRollingDice] = useState(false);
   const [jackpotDice, setJackpotDice] = useState(null);
   const [rollResult, setRollResult] = useState(null);
-  const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState('');
+  const timersRef = useRef([]);
+
+  const clearPendingTimers = () => {
+    timersRef.current.forEach((id) => clearTimeout(id));
+    timersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearPendingTimers();
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      clearPendingTimers();
+      setIsResolving(false);
+      setIsRollingDice(false);
+      return;
+    }
+    if (isMandatory) {
+      setActivePanel('hand');
+      if (mandatoryCard) setSelectedCard(mandatoryCard);
+      return;
+    }
+    if (isPhysicalMode) {
+      setActivePanel('scan');
+      setSelectedCard((prev) => (prev?.isPhysicalVerified ? prev : null));
+    } else {
+      setActivePanel(initialPanel === 'scan' ? 'scan' : 'hand');
+    }
+  }, [isOpen, playMode, initialPanel, isMandatory, isPhysicalMode, mandatoryCard]);
 
   if (!isOpen) return null;
 
   const opponents = allPlayers.filter(p => p.id !== currentPlayerId);
   const currentCard = (isMandatory && mandatoryCard && fateCards.find(c => c.instanceId === mandatoryCard.instanceId || c.cardNumber === mandatoryCard.cardNumber))
-    || (selectedCard && fateCards.find(c => c.instanceId === selectedCard.instanceId))
-    || fateCards[fateCards.length - 1]
+    || (selectedCard && (selectedCard.isPhysicalVerified ? selectedCard : (isPhysicalMode ? null : fateCards.find(c => c.instanceId === selectedCard.instanceId))))
+    || (isPhysicalMode ? null : fateCards[fateCards.length - 1])
     || null;
   const effectiveTargetId = (selectedTargetId && opponents.some(o => o.id === selectedTargetId))
     ? selectedTargetId
@@ -49,6 +86,7 @@ export default function FateCardModal({
   };
 
   const handleSelectCard = (card) => {
+    if (isResolving || isRollingDice) return;
     soundFX?.playMenuHover?.();
     setSelectedCard(card);
     setRollResult(null);
@@ -83,12 +121,12 @@ export default function FateCardModal({
           ? `Rolled [${d1}, ${d2}, ${d3}] — TRIPLE MATCH! JACKPOT! +3 Energy Tokens!`
           : `Rolled [${d1}, ${d2}, ${d3}] — No match. 0 Energy Tokens.`
       };
-      setTimeout(() => {
+      const t1 = setTimeout(() => {
         setIsRollingDice(false);
         setJackpotDice([d1, d2, d3]);
         setRollResult(computedRollResult);
         setIsResolving(true);
-        setTimeout(() => {
+        const t2 = setTimeout(() => {
           onPlayFateCard({
             card: currentCard,
             targetId: currentCard.targetRequired ? effectiveTargetId : null,
@@ -99,12 +137,14 @@ export default function FateCardModal({
           setJackpotDice(null);
           setSelectedCard(null);
         }, 1200);
+        timersRef.current.push(t2);
       }, 750);
+      timersRef.current.push(t1);
       return;
     }
 
     setIsResolving(true);
-    setTimeout(() => {
+    const t = setTimeout(() => {
       onPlayFateCard({
         card: currentCard,
         targetId: currentCard.targetRequired ? effectiveTargetId : null,
@@ -115,6 +155,7 @@ export default function FateCardModal({
       setJackpotDice(null);
       setSelectedCard(null);
     }, 600);
+    timersRef.current.push(t);
   };
 
   return (
@@ -189,28 +230,47 @@ export default function FateCardModal({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button
-              onClick={() => {
-                soundFX?.playClick?.();
-                setShowVerifyModal(true);
-              }}
-              style={{
-                background: 'rgba(0, 240, 255, 0.14)',
-                border: '1px solid #00f0ff',
-                color: '#00f0ff',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontSize: '0.8rem',
-                fontWeight: 'bold',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <Sparkles size={14} /> Verify Code / Scan
-            </button>
-            {onDrawFateCard && (
+            {!isMandatory && (
+              isPhysicalMode ? (
+                <span style={{
+                  background: 'rgba(57, 255, 20, 0.14)',
+                  border: '1px solid #39ff14',
+                  color: '#86efac',
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  fontSize: '0.75rem',
+                  fontWeight: '900',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}>
+                  <Sparkles size={13} /> PHYSICAL MODE
+                </span>
+              ) : (
+                <button
+                  onClick={() => {
+                    soundFX?.playClick?.();
+                    setActivePanel((prev) => (prev === 'scan' ? 'hand' : 'scan'));
+                  }}
+                  style={{
+                    background: activePanel === 'scan' ? 'rgba(0, 240, 255, 0.25)' : 'rgba(0, 240, 255, 0.14)',
+                    border: '1px solid #00f0ff',
+                    color: '#00f0ff',
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: 'bold',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Sparkles size={14} /> {activePanel === 'scan' ? 'Back to Hand' : 'Scan / Code'}
+                </button>
+              )
+            )}
+            {onDrawFateCard && !isPhysicalMode && (
               <button
                 onClick={() => {
                   soundFX?.playDiceRoll?.();
@@ -277,21 +337,126 @@ export default function FateCardModal({
 
         {/* Content Body: Left Cards List + Right Detailed Card Visualizer */}
         <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-          {/* Left: Hand Grid */}
+          {/* Left: Hand Grid OR Inline Scan/Code */}
           <div style={{
-            width: '42%',
+            width: isPhysicalMode || activePanel === 'scan' ? '48%' : '42%',
+            minWidth: 0,
+            boxSizing: 'border-box',
             borderRight: '1px solid rgba(168, 85, 247, 0.2)',
             padding: '16px',
             overflowY: 'auto',
+            overflowX: 'hidden',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px'
           }}>
-            <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.6)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>
-              Your Fate Cards Collection:
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+              <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.6)', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                {isPhysicalMode ? 'Scan / Enter Physical Fate Card:' : 'Your Fate Cards Collection:'}
+              </div>
+              {!isPhysicalMode && !isMandatory && (
+                <div style={{ display: 'inline-flex', gap: '4px', background: 'rgba(255,255,255,0.05)', padding: '3px', borderRadius: '8px', border: '1px solid rgba(168,85,247,0.3)' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFX?.playClick?.();
+                      setActivePanel('hand');
+                    }}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: activePanel === 'hand' ? 'rgba(168, 85, 247, 0.35)' : 'transparent',
+                      color: activePanel === 'hand' ? '#e9d5ff' : '#cbd5e1',
+                      fontSize: '0.7rem',
+                      fontWeight: '800',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    FATE HAND
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFX?.playClick?.();
+                      setActivePanel('scan');
+                    }}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: activePanel === 'scan' ? 'rgba(0, 240, 255, 0.25)' : 'transparent',
+                      color: activePanel === 'scan' ? '#00f0ff' : '#cbd5e1',
+                      fontSize: '0.7rem',
+                      fontWeight: '800',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    SCAN / CODE
+                  </button>
+                </div>
+              )}
             </div>
 
-            {fateCards.length === 0 ? (
+            {currentCard?.isPhysicalVerified && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '10px',
+                  border: '1.5px solid #39ff14',
+                  background: 'rgba(57, 255, 20, 0.12)',
+                  fontSize: '0.78rem',
+                  color: '#86efac',
+                  fontWeight: 'bold'
+                }}
+              >
+                ✓ Staged physical card: {currentCard.code} — #{currentCard.cardNumber} {currentCard.title}
+              </div>
+            )}
+
+            {(isPhysicalMode || activePanel === 'scan') && !isMandatory ? (
+              <div style={{
+                padding: '10px',
+                borderRadius: '12px',
+                border: '1px solid rgba(0, 240, 255, 0.35)',
+                background: 'rgba(6, 12, 28, 0.92)'
+              }}>
+                <CardVerifyPanel
+                  active={isOpen && (isPhysicalMode || activePanel === 'scan') && !isMandatory}
+                  mode="fate"
+                  fateHand={isPhysicalMode ? [] : (fateCards || [])}
+                  allowNonHandStaging={true}
+                  hideCancel={true}
+                  compact={true}
+                  onConfirmVerifiedCard={({ canonicalCard, matchedHandCard, isInHand }) => {
+                    if (!isPhysicalMode && isInHand && matchedHandCard) {
+                      setVerifyNotice('');
+                      handleSelectCard(matchedHandCard);
+                      return;
+                    }
+                    if (canonicalCard.fateCardNumber != null) {
+                      const playableFate = {
+                        instanceId: `phys_${canonicalCard.code}_${Date.now()}`,
+                        id: canonicalCard.cardId || `fate_${canonicalCard.fateCardNumber}`,
+                        cardNumber: canonicalCard.fateCardNumber,
+                        code: canonicalCard.code,
+                        title: canonicalCard.name,
+                        rarity: canonicalCard.rarity || 'Common',
+                        desc: canonicalCard.desc || '',
+                        image: canonicalCard.image || null,
+                        targetRequired: Boolean(canonicalCard.targetRequired),
+                        isInstant: Boolean(canonicalCard.isInstant),
+                        isPhysicalVerified: true
+                      };
+                      setVerifyNotice('');
+                      handleSelectCard(playableFate);
+                    } else {
+                      setVerifyNotice(`Verified ${canonicalCard.code} (${canonicalCard.name}) — this Fate Card has no digital effect handler yet.`);
+                    }
+                  }}
+                />
+              </div>
+            ) : (fateCards.length === 0 && !selectedCard) ? (
               <div style={{
                 textAlign: 'center',
                 padding: '40px 16px',
@@ -310,7 +475,7 @@ export default function FateCardModal({
                 </div>
               </div>
             ) : (
-              fateCards.map((card, idx) => {
+              (fateCards.length > 0 ? fateCards : [selectedCard]).map((card, idx) => {
                 const isSelected = currentCard?.instanceId === card.instanceId || (!currentCard && idx === 0);
                 const badge = getRarityBadgeColor(card.rarity);
                 return (
@@ -377,7 +542,8 @@ export default function FateCardModal({
 
           {/* Right: Detailed Card Inspection and Play Action */}
           <div style={{
-            width: '58%',
+            width: isPhysicalMode || activePanel === 'scan' ? '52%' : '58%',
+            minWidth: 0,
             padding: '24px',
             display: 'flex',
             flexDirection: 'column',
@@ -580,27 +746,14 @@ export default function FateCardModal({
               </>
             ) : (
               <div style={{ color: 'rgba(255,255,255,0.4)', textAlign: 'center', marginTop: '40%' }}>
-                Select a card from the left list to inspect its graphic and rules.
+                {isPhysicalMode
+                  ? 'Scan or enter a Fate Card code on the left to inspect its rules and activate it.'
+                  : 'Select a card from the left list to inspect its graphic and rules.'}
               </div>
             )}
           </div>
         </div>
       </div>
-
-      <CardVerifyModal
-        isOpen={showVerifyModal}
-        onClose={() => setShowVerifyModal(false)}
-        mode="fate"
-        fateHand={fateCards || []}
-        onConfirmVerifiedCard={({ canonicalCard, matchedHandCard, isInHand }) => {
-          if (isInHand && matchedHandCard) {
-            setVerifyNotice('');
-            handleSelectCard(matchedHandCard);
-          } else {
-            setVerifyNotice(`Verified ${canonicalCard.code} (${canonicalCard.name}) — not currently in your digital Fate hand. No card was substituted or activated.`);
-          }
-        }}
-      />
     </div>
   );
 }

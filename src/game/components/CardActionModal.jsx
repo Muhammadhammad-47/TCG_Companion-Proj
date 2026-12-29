@@ -4,7 +4,7 @@ import { CHARACTERS, ZOMBIE_PROFILE, getAssetUrl } from '../data/characters';
 import { soundFX } from '../utils/audio';
 import { ArrowLeft, Zap, Shield, Sparkles, Flame, Brain, Skull, Heart, Swords, Target, Play, X, Trash2, QrCode, ShoppingBag } from 'lucide-react';
 import ElementIcon from './ElementIcon';
-import CardVerifyModal from './CardVerifyModal';
+import { CardVerifyPanel } from './CardVerifyModal';
 import { requiresCharacterCardPrompt } from '../data/cardRegistry';
 
 export default function CardActionModal({
@@ -22,10 +22,16 @@ export default function CardActionModal({
   onDiscardCard,
   onOpenSecretAllianceInvite,
   onOpenXChange,
-  initialSelectedInstanceId = null
+  initialSelectedInstanceId = null,
+  playMode = 'digital',
+  initialPanel = null
 }) {
+  const isPhysicalMode = playMode === 'physical';
   const [selectedInstanceId, setSelectedInstanceId] = useState(
-    initialSelectedInstanceId || activePlayer.actionCardsHand?.[0]?.instanceId || null
+    initialSelectedInstanceId || (isPhysicalMode ? null : (activePlayer.actionCardsHand?.[0]?.instanceId || null))
+  );
+  const [activePanel, setActivePanel] = useState(
+    isPhysicalMode ? 'scan' : (initialPanel === 'scan' ? 'scan' : 'hand')
   );
   const [selectedMoveId, setSelectedMoveId] = useState(null);
   const [selectedWildOption, setSelectedWildOption] = useState(null);
@@ -35,7 +41,7 @@ export default function CardActionModal({
   const [amplifyChoice, setAmplifyChoice] = useState('hp'); // 'hp' | 'ap' | 'dp'
   const [awaitingPhysicalPlacement, setAwaitingPhysicalPlacement] = useState(false);
   const [placementData, setPlacementData] = useState(null);
-  const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [verifiedPhysicalCard, setVerifiedPhysicalCard] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
 
   const isZombie = activePlayer.isZombie;
@@ -43,7 +49,9 @@ export default function CardActionModal({
   const allCharMoves = isZombie ? ZOMBIE_PROFILE.moves : char.moves;
   const availableMoves = allCharMoves.filter(m => !m.id.includes('blitz') && !m.id.includes('kontrol'));
 
-  const currentAction = (activePlayer.actionCardsHand || []).find(c => c.instanceId === selectedInstanceId);
+  const currentAction = (verifiedPhysicalCard && verifiedPhysicalCard.instanceId === selectedInstanceId)
+    ? verifiedPhysicalCard
+    : (activePlayer.actionCardsHand || []).find(c => c.instanceId === selectedInstanceId);
   const currentMove = availableMoves.find(m => m.id === selectedMoveId) || availableMoves[0];
 
   const isAttackAction = Boolean(
@@ -106,9 +114,12 @@ export default function CardActionModal({
     || selectableTargets[0]
     || null;
 
-  const handleActionClick = (card) => {
+  const handleActionClick = (card, isFromPhysicalVerify = false) => {
     soundFX.playCard();
     setErrorMsg('');
+    if (!isFromPhysicalVerify) {
+      setVerifiedPhysicalCard(null);
+    }
     setSelectedInstanceId(card.instanceId);
 
     const isRetreat = card.id === 'retreat' || card.id === 'retreat_card' || (card.name || '').toUpperCase().includes('RETREAT');
@@ -157,7 +168,7 @@ export default function CardActionModal({
     }
 
     // SOUL ALLIANCE gate: Only works in 3+ player matches
-    if (currentAction.id === 'soul_alliance' && allPlayers.length <= 2) {
+    if ((currentAction.id === 'soul_alliance' || (currentAction.name || '').toUpperCase().includes('SOUL ALLIANCE')) && allPlayers.length <= 2) {
       setErrorMsg('SOUL ALLIANCE only available in 3+ player matches.');
       return;
     }
@@ -202,8 +213,8 @@ export default function CardActionModal({
       return;
     }
 
-    // Handle Attacks
-    if (currentAction.category === 'Attack' || currentAction.type === 'ATTACK' || (isZombie && !isNonAttackUtilityCard) || currentAction.id === 'backstab' || (currentAction.name || '').toUpperCase().includes('BACK STAB')) {
+    // Handle Attacks (never route Poison status cards to dice combat)
+    if (!isPoisonAction && (currentAction.category === 'Attack' || currentAction.type === 'ATTACK' || (isZombie && !isNonAttackUtilityCard) || currentAction.id === 'backstab' || (currentAction.name || '').toUpperCase().includes('BACK STAB'))) {
       if (!targetPlayer) {
         setErrorMsg('Please pick a target opponent.');
         return;
@@ -253,7 +264,7 @@ export default function CardActionModal({
         type: 'poison',
         sourcePlayerId: activePlayer.id,
         targetPlayerId: targetPlayer.id,
-        costET: currentAction.costET,
+        costET: currentAction.costET || 0,
         amount: isX2 ? 2 : 1,
         cardName: currentAction.name,
         actionCardId: currentAction.id,
@@ -305,12 +316,15 @@ export default function CardActionModal({
     }
 
     // Handle Antidote
-    if (currentAction.id === 'antidote_card' || currentAction.id?.includes('antidote') || currentAction.name?.includes('ANTIDOTE')) {
+    if (currentAction.id === 'antidote_card' || currentAction.id?.includes('antidote') || (currentAction.name || '').toUpperCase().includes('ANTIDOTE')) {
+      const upperAntidoteName = (currentAction.name || '').toUpperCase();
+      const antidoteAmount = upperAntidoteName.includes('FULL') ? 99 : (upperAntidoteName.includes('X2') ? 2 : 1);
       onApplyInstantEffect({
         type: 'antidote',
         sourcePlayerId: activePlayer.id,
         targetPlayerId: targetPlayer ? targetPlayer.id : activePlayer.id,
         costET: currentAction.costET || 0,
+        amount: antidoteAmount,
         cardName: currentAction.name,
         actionCardId: currentAction.id,
         playedInstanceId: currentAction.instanceId
@@ -334,10 +348,17 @@ export default function CardActionModal({
       return;
     }
 
-    // Handle Heal (HEAL H10, HEAL H20)
-    const isHealCard = currentAction.type === 'HEAL' || (currentAction.name || '').toUpperCase().includes('HEAL') || currentAction.id?.startsWith('heal');
-    if (isHealCard && !currentAction.name?.includes('REVIVE') && !currentAction.name?.includes('ANTIDOTE')) {
-      const healAmount = (currentAction.name || '').includes('H20') ? 20 : ((currentAction.name || '').includes('H10') ? 10 : (currentAction.amount || 20));
+    // Handle Heal (HEAL H10, H20, H30, H40) — Vitality cards are routed to the Vitality handler below
+    const upperCardActionName = (currentAction.name || '').toUpperCase();
+    const isVitalityCard = currentAction.type === 'VITALITY' || upperCardActionName.includes('VITALITY');
+    const isHealCard = !isVitalityCard && (currentAction.type === 'HEAL' || upperCardActionName.includes('HEAL') || currentAction.id?.startsWith('heal'));
+    if (isHealCard && !upperCardActionName.includes('REVIVE') && !upperCardActionName.includes('ANTIDOTE')) {
+      const healAmount = currentAction.healAmount
+        || (upperCardActionName.includes('H40') ? 40
+          : upperCardActionName.includes('H30') ? 30
+            : upperCardActionName.includes('H20') ? 20
+              : upperCardActionName.includes('H10') ? 10
+                : (currentAction.amount || 20));
       onApplyInstantEffect({
         type: 'heal',
         sourcePlayerId: activePlayer.id,
@@ -351,19 +372,27 @@ export default function CardActionModal({
       return;
     }
 
-    // Handle Shield & Defense (SHIELD BASIC +25 HP, +DEFENCE D10, D15, D20)
-    const isShieldOrDefAction = currentAction.type === 'DEFENSE' || (currentAction.name || '').toUpperCase().includes('SHIELD') || (currentAction.name || '').toUpperCase().includes('DEFENCE') || currentAction.id?.startsWith('shield') || currentAction.id?.startsWith('defence');
+    // Handle Shield & Defense (SHIELD BASIC +25, ADVANCE +100, SACRED +100, FIRE +50, DEFENCE D5/D10/D15/D20)
+    const isShieldOrDefAction = currentAction.type === 'DEFENSE' || upperCardActionName.includes('SHIELD') || upperCardActionName.includes('DEFENCE') || currentAction.id?.startsWith('shield') || currentAction.id?.startsWith('defence');
     if (isShieldOrDefAction) {
       let shieldAmount = 25;
-      if (currentAction.defenseBonus) {
+      if (currentAction.shieldAmount) {
+        shieldAmount = currentAction.shieldAmount;
+      } else if (currentAction.defenseBonus) {
         shieldAmount = currentAction.defenseBonus;
-      } else if (currentAction.name?.includes('D20')) {
+      } else if (upperCardActionName.includes('SACRED') || upperCardActionName.includes('ADVANCE') || upperCardActionName.includes('100')) {
+        shieldAmount = 100;
+      } else if (upperCardActionName.includes('FIRE') || upperCardActionName.includes('50')) {
+        shieldAmount = 50;
+      } else if (upperCardActionName.includes('D20')) {
         shieldAmount = 20;
-      } else if (currentAction.name?.includes('D15')) {
+      } else if (upperCardActionName.includes('D15')) {
         shieldAmount = 15;
-      } else if (currentAction.name?.includes('D10')) {
+      } else if (upperCardActionName.includes('D10')) {
         shieldAmount = 10;
-      } else if (currentAction.name?.includes('25')) {
+      } else if (upperCardActionName.includes('D5')) {
+        shieldAmount = 5;
+      } else if (upperCardActionName.includes('25')) {
         shieldAmount = 25;
       }
       onApplyInstantEffect({
@@ -385,7 +414,7 @@ export default function CardActionModal({
         type: 'amplify',
         sourcePlayerId: activePlayer.id,
         targetPlayerId: targetPlayer ? targetPlayer.id : activePlayer.id,
-        costET: currentAction.costET,
+        costET: currentAction.costET || 0,
         amplifyChoice: amplifyChoice,
         playedInstanceId: currentAction.instanceId
       });
@@ -393,7 +422,7 @@ export default function CardActionModal({
     }
 
     // Handle Vitality Cards (V10, V20, V30, V40)
-    if (currentAction.type === 'VITALITY') {
+    if (isVitalityCard) {
       const currentLevel = activePlayer.level || 1;
       const upperVitName = (currentAction.name || '').toUpperCase();
       let requiredLevel = currentAction.minLevel || 1;
@@ -422,7 +451,7 @@ export default function CardActionModal({
         type: 'vitality',
         sourcePlayerId: activePlayer.id,
         targetPlayerId: activePlayer.id, // Apply to self
-        costET: currentAction.costET,
+        costET: currentAction.costET || 0,
         cardId: currentAction.id,
         cardName: currentAction.name, // Pass card name so BattleArena knows V10/V20/V30/V40
         playedInstanceId: currentAction.instanceId
@@ -454,7 +483,7 @@ export default function CardActionModal({
     }
 
     // Handle SOUL ALLIANCE Card
-    if (currentAction.id === 'soul_alliance') {
+    if (currentAction.id === 'soul_alliance' || (currentAction.name || '').toUpperCase().includes('SOUL ALLIANCE')) {
       if (!targetPlayer) {
         setErrorMsg('Please pick a target to ally with.');
         return;
@@ -473,7 +502,7 @@ export default function CardActionModal({
         type: 'abandon',
         sourcePlayerId: activePlayer.id,
         targetPlayerId: activePlayer.alliedWith || activePlayer.id,
-        costET: currentAction.costET,
+        costET: currentAction.costET || 0,
         cardName: currentAction.name,
         cardId: currentAction.id,
         playedInstanceId: currentAction.instanceId
@@ -607,30 +636,52 @@ export default function CardActionModal({
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <button
-                onClick={() => {
-                  soundFX?.playClick?.();
-                  setShowVerifyModal(true);
-                }}
-                style={{
-                  background: 'linear-gradient(90deg, rgba(0, 240, 255, 0.28), rgba(251, 200, 13, 0.22))',
-                  border: '1.5px solid #00f0ff',
-                  color: '#fff',
-                  borderRadius: '10px',
-                  padding: '8px 14px',
-                  fontSize: '0.8rem',
-                  fontWeight: '900',
-                  letterSpacing: '0.4px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  boxShadow: '0 0 14px rgba(0, 240, 255, 0.35)'
-                }}
-                title="Verify physical Action Card by short code or AI camera scan"
-              >
-                <QrCode size={14} /> VERIFY CODE / SCAN
-              </button>
+              {isPhysicalMode ? (
+                <span
+                  style={{
+                    background: 'rgba(57, 255, 20, 0.14)',
+                    border: '1.5px solid #39ff14',
+                    color: '#86efac',
+                    borderRadius: '10px',
+                    padding: '6px 12px',
+                    fontSize: '0.76rem',
+                    fontWeight: '900',
+                    letterSpacing: '0.5px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <QrCode size={14} /> PHYSICAL MODE
+                </span>
+              ) : (
+                <button
+                  onClick={() => {
+                    soundFX?.playClick?.();
+                    setActivePanel((prev) => (prev === 'scan' ? 'hand' : 'scan'));
+                  }}
+                  style={{
+                    background: activePanel === 'scan'
+                      ? 'rgba(0, 240, 255, 0.25)'
+                      : 'linear-gradient(90deg, rgba(0, 240, 255, 0.28), rgba(251, 200, 13, 0.22))',
+                    border: '1.5px solid #00f0ff',
+                    color: '#fff',
+                    borderRadius: '10px',
+                    padding: '8px 14px',
+                    fontSize: '0.8rem',
+                    fontWeight: '900',
+                    letterSpacing: '0.4px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: '0 0 14px rgba(0, 240, 255, 0.35)'
+                  }}
+                  title="Switch between Digital Hand and inline physical card code / camera scan"
+                >
+                  <QrCode size={14} /> {activePanel === 'scan' ? 'BACK TO HAND' : 'SCAN / CODE'}
+                </button>
+              )}
               <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}><X size={24} /></button>
             </div>
           </div>
@@ -694,12 +745,127 @@ export default function CardActionModal({
                 flex: 1
               }}
             >
-              {/* Left Column: Action Cards */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ fontSize: '0.85rem', fontWeight: 'bold', color: 'var(--neon-gold)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span>1. CHOOSE ACTION CARD</span>
+              {/* Left Column: Action Cards OR Inline Scan/Code */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 'bold', color: 'var(--neon-gold)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>{isPhysicalMode ? '1. SCAN OR ENTER PHYSICAL ACTION CARD' : '1. CHOOSE ACTION CARD'}</span>
+                  </div>
+                  {!isPhysicalMode && (
+                    <div style={{ display: 'inline-flex', gap: '4px', background: 'rgba(255,255,255,0.05)', padding: '3px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFX?.playClick?.();
+                          setActivePanel('hand');
+                        }}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          background: activePanel === 'hand' ? 'rgba(251, 200, 13, 0.25)' : 'transparent',
+                          color: activePanel === 'hand' ? '#FBC80D' : '#cbd5e1',
+                          fontSize: '0.72rem',
+                          fontWeight: '800',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        DIGITAL HAND
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFX?.playClick?.();
+                          setActivePanel('scan');
+                        }}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          background: activePanel === 'scan' ? 'rgba(0, 240, 255, 0.25)' : 'transparent',
+                          color: activePanel === 'scan' ? '#00f0ff' : '#cbd5e1',
+                          fontSize: '0.72rem',
+                          fontWeight: '800',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        SCAN / CODE
+                      </button>
+                    </div>
+                  )}
                 </div>
 
+                {verifiedPhysicalCard && (
+                  <div
+                    onClick={() => handleActionClick(verifiedPhysicalCard, true)}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      border: selectedInstanceId === verifiedPhysicalCard.instanceId ? '2px solid #39ff14' : '1px solid rgba(57, 255, 20, 0.45)',
+                      background: 'rgba(57, 255, 20, 0.14)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px'
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.68rem', color: '#86efac', fontWeight: '900', letterSpacing: '0.6px' }}>
+                        ✓ VERIFIED PHYSICAL CARD ({verifiedPhysicalCard.code})
+                      </div>
+                      <div style={{ fontSize: '0.92rem', color: '#fff', fontWeight: 'bold' }}>
+                        {verifiedPhysicalCard.name}
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '0.74rem', color: '#FBC80D', fontWeight: 'bold' }}>
+                      {verifiedPhysicalCard.costET || 0} ET
+                    </span>
+                  </div>
+                )}
+
+                {(isPhysicalMode || activePanel === 'scan') ? (
+                  <div style={{
+                    padding: '12px',
+                    borderRadius: '12px',
+                    border: '1px solid rgba(0, 240, 255, 0.35)',
+                    background: 'rgba(6, 12, 28, 0.92)'
+                  }}>
+                    <CardVerifyPanel
+                      active={isPhysicalMode || activePanel === 'scan'}
+                      mode="action"
+                      actionHand={isPhysicalMode ? [] : (activePlayer.actionCardsHand || [])}
+                      allowNonHandStaging={true}
+                      hideCancel={true}
+                      compact={true}
+                      onConfirmVerifiedCard={({ canonicalCard, matchedHandCard, isInHand }) => {
+                        setErrorMsg(null);
+                        if (!isPhysicalMode && isInHand && matchedHandCard) {
+                          setVerifiedPhysicalCard(null);
+                          handleActionClick(matchedHandCard);
+                          return;
+                        }
+                        const runtimeDef = canonicalCard.cardId
+                          ? ACTION_CARDS.find((c) => c.id === canonicalCard.cardId)
+                          : null;
+                        const playablePhysicalCard = {
+                          ...(runtimeDef || {}),
+                          instanceId: `phys_${canonicalCard.code}_${Date.now()}`,
+                          id: runtimeDef?.id || canonicalCard.cardId || canonicalCard.code.toLowerCase().replace('-', '_'),
+                          code: canonicalCard.code,
+                          name: runtimeDef?.name || canonicalCard.canonicalName || canonicalCard.name,
+                          type: runtimeDef?.type || canonicalCard.type || 'OTHER',
+                          costET: runtimeDef?.costET ?? canonicalCard.costET ?? 0,
+                          desc: runtimeDef?.desc || canonicalCard.desc || '',
+                          element: runtimeDef?.element ?? canonicalCard.element ?? null,
+                          isPhysicalVerified: true
+                        };
+                        setVerifiedPhysicalCard(playablePhysicalCard);
+                        handleActionClick(playablePhysicalCard, true);
+                      }}
+                    />
+                  </div>
+                ) : (
                 <div
                   style={{
                     display: 'grid',
@@ -881,6 +1047,7 @@ export default function CardActionModal({
                     );
                   })}
                 </div>
+                )}
               </div>
 
               {/* Right Column: Techniques & Target Selection */}
@@ -1254,12 +1421,13 @@ export default function CardActionModal({
                   </div>
 
                   {(() => {
+                    const noCardSelected = !currentAction;
                     const hasDefeatedExile = (allPlayers || []).some(p => p.id !== activePlayer?.id && (p.isDefeated || (p.hp || 0) <= 0));
                     const isReviveBlocked = (currentAction?.name || '').toUpperCase().includes('REVIVE') && (activePlayer?.hp || 0) > 0 && !activePlayer?.isDefeated && !hasDefeatedExile;
                     const isAttackAction = (currentAction?.name || '').toUpperCase().includes('ATTACK X1') || (currentAction?.name || '').toUpperCase().includes('ATTACK X2') || currentAction?.id === 'atk_x1' || currentAction?.id === 'atk_x2';
                     const hasCharMoves = (activePlayer.characterCardMoves || []).length > 0;
                     const isAttackActionBlocked = isAttackAction && !hasCharMoves;
-                    const isActionBlocked = isReviveBlocked || isAttackActionBlocked;
+                    const isActionBlocked = noCardSelected || isReviveBlocked || isAttackActionBlocked;
 
                     return (
                       <button
@@ -1282,7 +1450,9 @@ export default function CardActionModal({
                           boxShadow: isActionBlocked ? 'none' : '0 0 20px rgba(251, 200, 13, 0.6)'
                         }}
                       >
-                        {isReviveBlocked ? (
+                        {noCardSelected ? (
+                          <span>SCAN OR SELECT A CARD FIRST</span>
+                        ) : isReviveBlocked ? (
                           <span>🔒 REVIVE ONLY AT 0 HP</span>
                         ) : isAttackActionBlocked ? (
                           <span>🔒 NO CHARACTER MOVES</span>
@@ -1301,21 +1471,6 @@ export default function CardActionModal({
           )}
         </div>
       </div>
-
-      <CardVerifyModal
-        isOpen={showVerifyModal}
-        onClose={() => setShowVerifyModal(false)}
-        mode="action"
-        actionHand={activePlayer.actionCardsHand || []}
-        onConfirmVerifiedCard={({ canonicalCard, matchedHandCard, isInHand }) => {
-          if (isInHand && matchedHandCard) {
-            setErrorMsg(null);
-            handleActionClick(matchedHandCard);
-          } else {
-            setErrorMsg(`Verified ${canonicalCard.code} (${canonicalCard.name}) — not currently in your digital hand. No card was substituted or played.`);
-          }
-        }}
-      />
     </div>
   );
 }

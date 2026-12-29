@@ -7,13 +7,17 @@ import { cardIdentificationService, isVisionRecognitionConfigured } from '../../
 import { findMatchingHandCard } from '../data/cardRegistry';
 import { soundFX } from '../utils/audio';
 
-export default function CardVerifyModal({
-  isOpen,
-  onClose,
+export function CardVerifyPanel({
+  active = true,
   mode = 'all', // 'all' | 'action' | 'fate'
   actionHand = [],
   fateHand = [],
-  onConfirmVerifiedCard // ({ canonicalCard, matchedHandCard, isInHand, source }) => void
+  onConfirmVerifiedCard, // ({ canonicalCard, matchedHandCard, isInHand, source }) => void
+  onCancel = null,
+  allowNonHandStaging = false,
+  confirmLabelOverride = null,
+  hideCancel = false,
+  compact = false
 }) {
   const [activeTab, setActiveTab] = useState('manual'); // 'manual' | 'camera'
   const [manualCode, setManualCode] = useState('');
@@ -103,7 +107,7 @@ export default function CardVerifyModal({
   }, [cameraActive]);
 
   useEffect(() => {
-    if (!isOpen) {
+    if (!active) {
       stopCamera();
       setResult(null);
       setManualCode('');
@@ -120,11 +124,11 @@ export default function CardVerifyModal({
       setCameraError('');
     }
     return () => stopCamera();
-  }, [isOpen, activeTab]);
+  }, [active, activeTab]);
 
   // Continuous QR-style auto-scan while camera preview is live and no card is verified yet
   useEffect(() => {
-    if (!isOpen || activeTab !== 'camera' || !cameraActive || !autoScan || result?.status === 'ok') {
+    if (!active || activeTab !== 'camera' || !cameraActive || !autoScan || result?.status === 'ok') {
       return;
     }
     const intervalId = setInterval(() => {
@@ -133,9 +137,9 @@ export default function CardVerifyModal({
       }
     }, 1800);
     return () => clearInterval(intervalId);
-  }, [isOpen, activeTab, cameraActive, autoScan, isScanning, result?.status]);
+  }, [active, activeTab, cameraActive, autoScan, isScanning, result?.status]);
 
-  if (!isOpen) return null;
+  if (!active) return null;
 
   const evaluateResult = (rawResult) => {
     if (!rawResult || rawResult.status !== 'ok' || !rawResult.card) {
@@ -280,7 +284,7 @@ export default function CardVerifyModal({
         source: result.source || activeTab
       });
     }
-    onClose?.();
+    onCancel?.();
   };
 
   const verifiedCard = result?.status === 'ok' ? result.card : null;
@@ -291,64 +295,18 @@ export default function CardVerifyModal({
       : '#00f0ff';
   const visionReady = isVisionRecognitionConfigured();
 
-  return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(3, 6, 18, 0.9)',
-        backdropFilter: 'blur(10px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1000000,
-        padding: '16px'
-      }}
-      onClick={(e) => {
-        e.stopPropagation();
-        stopCamera();
-        onClose?.();
-      }}
-    >
-      <div
-        style={{
-          background: 'linear-gradient(160deg, #0b1630 0%, #050a18 100%)',
-          border: '1.5px solid #00f0ff',
-          borderRadius: '18px',
-          boxShadow: '0 24px 70px rgba(0, 0, 0, 0.92), 0 0 36px rgba(0, 240, 255, 0.25)',
-          width: '100%',
-          maxWidth: '500px',
-          maxHeight: '92vh',
-          overflowY: 'auto',
-          padding: '20px',
-          color: '#fff'
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '12px' }}>
-          <div>
-            <div style={{ fontSize: '0.7rem', color: '#00f0ff', letterSpacing: '1.2px', fontWeight: 'bold' }}>
-              PHYSICAL-TO-DIGITAL VERIFICATION
-            </div>
-            <h2 style={{ margin: '2px 0 0 0', fontSize: '1.2rem', fontFamily: 'Orbitron, sans-serif' }}>
-              {mode === 'fate' ? 'VERIFY FATE CARD' : mode === 'action' ? 'VERIFY ACTION CARD' : 'VERIFY PHYSICAL CARD'}
-            </h2>
-          </div>
-          <button
-            onClick={() => {
-              stopCamera();
-              onClose?.();
-            }}
-            style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '4px' }}
-          >
-            <X size={22} />
-          </button>
-        </div>
+  const nonHandActionText = allowNonHandStaging
+    ? 'USE VERIFIED CARD'
+    : 'ACKNOWLEDGE CARD';
+  const confirmButtonLabel = confirmLabelOverride
+    ? confirmLabelOverride(result)
+    : (verifiedCard ? (result?.isInHand ? 'SELECT VERIFIED CARD' : nonHandActionText) : 'VERIFY CARD FIRST');
 
-        {/* Mode Tabs */}
-        <style>{'@keyframes cvVerifySpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }'}</style>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '14px' }}>
+  return (
+    <div style={{ color: '#fff', width: '100%' }}>
+      {/* Mode Tabs */}
+      <style>{'@keyframes cvVerifySpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }'}</style>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: compact ? '10px' : '14px' }}>
           <button
             onClick={() => {
               setResult(null);
@@ -401,7 +359,7 @@ export default function CardVerifyModal({
             <label style={{ display: 'block', fontSize: '0.78rem', color: 'rgba(255,255,255,0.72)', marginBottom: '6px' }}>
               Enter exact printed card code (case-sensitive, dash required)
             </label>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'stretch' }}>
               <input
                 type="text"
                 value={manualCode}
@@ -412,15 +370,16 @@ export default function CardVerifyModal({
                 placeholder="Enter card code..."
                 autoFocus
                 style={{
-                  flex: 1,
-                  padding: '11px 14px',
+                  flex: '1 1 130px',
+                  minWidth: 0,
+                  padding: '10px 12px',
                   borderRadius: '10px',
                   border: '1.5px solid rgba(0,240,255,0.45)',
                   background: 'rgba(0,0,0,0.45)',
                   color: '#fff',
-                  fontSize: '1.05rem',
+                  fontSize: '0.98rem',
                   fontWeight: 'bold',
-                  letterSpacing: '1.5px',
+                  letterSpacing: '1.2px',
                   fontFamily: 'Orbitron, sans-serif'
                 }}
               />
@@ -428,13 +387,14 @@ export default function CardVerifyModal({
                 type="submit"
                 disabled={!manualCode.trim()}
                 style={{
-                  padding: '11px 18px',
+                  padding: '10px 16px',
+                  flexShrink: 0,
                   borderRadius: '10px',
                   border: 'none',
                   background: manualCode.trim() ? 'linear-gradient(90deg, #00f0ff, #0088ff)' : '#334155',
                   color: manualCode.trim() ? '#000' : '#94a3b8',
                   fontWeight: '900',
-                  fontSize: '0.88rem',
+                  fontSize: '0.84rem',
                   cursor: manualCode.trim() ? 'pointer' : 'not-allowed'
                 }}
               >
@@ -662,7 +622,11 @@ export default function CardVerifyModal({
               }}>
                 <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
                 <span>
-                  This card ({verifiedCard.code}) is not currently in your digital hand. You can review its official definition above, and it will not silently substitute or play another card.
+                  {allowNonHandStaging ? (
+                    <>This card ({verifiedCard.code}) is not in your random digital hand. Click <strong>USE VERIFIED CARD</strong> below to stage it and choose your target/move before confirming.</>
+                  ) : (
+                    <>This card ({verifiedCard.code}) is not currently in your digital hand. You can review its official definition above, and it will not silently substitute or play another card.</>
+                  )}
                 </span>
               </div>
             )}
@@ -703,30 +667,107 @@ export default function CardVerifyModal({
               cursor: verifiedCard ? 'pointer' : 'not-allowed'
             }}
           >
-            {verifiedCard ? (result?.isInHand ? 'SELECT VERIFIED CARD' : 'ACKNOWLEDGE CARD') : 'VERIFY CARD FIRST'}
+            {confirmButtonLabel}
           </button>
-          <button
-            onClick={() => {
-              stopCamera();
-              onClose?.();
-            }}
-            style={{
-              padding: '12px 16px',
-              borderRadius: '10px',
-              border: '1px solid rgba(255,255,255,0.2)',
-              background: 'transparent',
-              color: '#fff',
-              cursor: 'pointer',
-              fontWeight: 'bold'
-            }}
-          >
-            Cancel
-          </button>
+          {!hideCancel && onCancel && (
+            <button
+              onClick={() => {
+                stopCamera();
+                onCancel();
+              }}
+              style={{
+                padding: '12px 16px',
+                borderRadius: '10px',
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: 'transparent',
+                color: '#fff',
+                cursor: 'pointer',
+                fontWeight: 'bold'
+              }}
+            >
+              Cancel
+            </button>
+          )}
         </div>
 
         <div style={{ marginTop: '10px', fontSize: '0.72rem', color: '#64748b', textAlign: 'center' }}>
           Gameplay verification only — separate from Character Card QR ownership claims.
         </div>
+      </div>
+  );
+}
+
+export default function CardVerifyModal({
+  isOpen,
+  onClose,
+  mode = 'all', // 'all' | 'action' | 'fate'
+  actionHand = [],
+  fateHand = [],
+  onConfirmVerifiedCard, // ({ canonicalCard, matchedHandCard, isInHand, source }) => void
+  allowNonHandStaging = false
+}) {
+  if (!isOpen) return null;
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        backgroundColor: 'rgba(3, 6, 18, 0.9)',
+        backdropFilter: 'blur(10px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 1000000,
+        padding: '16px'
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose?.();
+      }}
+    >
+      <div
+        style={{
+          background: 'linear-gradient(160deg, #0b1630 0%, #050a18 100%)',
+          border: '1.5px solid #00f0ff',
+          borderRadius: '18px',
+          boxShadow: '0 24px 70px rgba(0, 0, 0, 0.92), 0 0 36px rgba(0, 240, 255, 0.25)',
+          width: '100%',
+          maxWidth: '500px',
+          maxHeight: '92vh',
+          overflowY: 'auto',
+          padding: '20px',
+          color: '#fff'
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '12px' }}>
+          <div>
+            <div style={{ fontSize: '0.7rem', color: '#00f0ff', letterSpacing: '1.2px', fontWeight: 'bold' }}>
+              PHYSICAL-TO-DIGITAL VERIFICATION
+            </div>
+            <h2 style={{ margin: '2px 0 0 0', fontSize: '1.2rem', fontFamily: 'Orbitron, sans-serif' }}>
+              {mode === 'fate' ? 'VERIFY FATE CARD' : mode === 'action' ? 'VERIFY ACTION CARD' : 'VERIFY PHYSICAL CARD'}
+            </h2>
+          </div>
+          <button
+            onClick={() => onClose?.()}
+            style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '4px' }}
+          >
+            <X size={22} />
+          </button>
+        </div>
+
+        <CardVerifyPanel
+          active={isOpen}
+          mode={mode}
+          actionHand={actionHand}
+          fateHand={fateHand}
+          onConfirmVerifiedCard={onConfirmVerifiedCard}
+          onCancel={onClose}
+          allowNonHandStaging={allowNonHandStaging}
+        />
       </div>
     </div>
   );

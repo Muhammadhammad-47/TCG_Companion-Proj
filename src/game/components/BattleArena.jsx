@@ -5,6 +5,7 @@ import { generateFateDeck } from '../data/fateCards';
 import { resolveDiceCombat, advanceTurn, checkZombieStatus, drawRandomCards, resolveFateCardEffect } from '../utils/gameEngine';
 import { tradeWithAlly, generatePurchasedCharacterMoves, createExileRelationship } from '../kontrola/KontrolaEngine';
 import { soundFX } from '../utils/audio';
+import { usePlayDeckMode } from '../utils/playDeckMode';
 import { createGameRoom, updateGameRoom, fetchGameRoom, subscribeToGameRoom } from '../../services/roomService';
 import { matchConsoleLogService } from '../../services/matchConsoleLogService';
 import WinnerModal from './WinnerModal';
@@ -46,7 +47,7 @@ import {
   Clock, Play, Heart, Trophy, Crown, Dices,
   MessageSquare, Eye, Layers, ScrollText, FlaskConical,
   Maximize2, Minimize2, Sparkles, ChevronRight, Activity,
-  X, Send, CheckCircle2, Flame, RefreshCw, AlertTriangle, HelpCircle, Trash2, Upload, ShoppingBag, Lock, ArrowLeft
+  X, Send, CheckCircle2, Flame, RefreshCw, AlertTriangle, HelpCircle, Trash2, Upload, ShoppingBag, Lock, ArrowLeft, QrCode
 } from 'lucide-react';
 
 export default function BattleArena({
@@ -68,6 +69,9 @@ export default function BattleArena({
   initialRoomCode = null
 }) {
   // Modals state
+  const [playDeckMode, setPlayDeckMode] = usePlayDeckMode();
+  const [actionModalInitialPanel, setActionModalInitialPanel] = useState(null);
+  const [fateModalInitialPanel, setFateModalInitialPanel] = useState(null);
   const [showCardActionModal, setShowCardActionModal] = useState(false);
   const [showCardZoneModal, setShowCardZoneModal] = useState(false);
   const [showDiscardModal, setShowDiscardModal] = useState(false);
@@ -521,10 +525,12 @@ export default function BattleArena({
     pushStateSnapshot();
     const updatedPlayers = (gameState.players || []).map(p => {
       if (p.id === reviveModalData.playerId) {
-        // Discard the REVIVE card
-        let newHand = (p.actionCardsHand || []).filter(c => !(c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
-        // The original Action card will re-appear (draw replacement from deck)
-        newHand.push(...drawRandomCards(1));
+        // Discard the REVIVE card only if present in digital hand, and replace it
+        const prevHand = p.actionCardsHand || [];
+        let newHand = prevHand.filter(c => !(c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'));
+        if (newHand.length < prevHand.length) {
+          newHand.push(...drawRandomCards(1));
+        }
 
         return {
           ...p,
@@ -614,8 +620,10 @@ export default function BattleArena({
       const isSameCard = (a, b) => (a?.instanceId && b?.instanceId) ? a.instanceId === b.instanceId : a === b;
       const updatedPlayers = currentPlayers.map(p => {
         if (p.id === attacker.id) {
-          let newHand = (p.actionCardsHand || []).filter(c => !isSameCard(c, exchangeData.attackerCard) && (!playedId || c.instanceId !== playedId));
-          if (playedId) newHand.push(...drawRandomCards(1));
+          const prevHand = p.actionCardsHand || [];
+          const removedPlayedCard = Boolean(playedId && prevHand.some(c => c.instanceId === playedId));
+          let newHand = prevHand.filter(c => !isSameCard(c, exchangeData.attackerCard) && (!playedId || c.instanceId !== playedId));
+          if (removedPlayedCard) newHand.push(...drawRandomCards(1));
           newHand.push(exchangeData.defenderCard);
           return { ...p, actionCardsHand: newHand, turnActionCompleted: true };
         }
@@ -1030,8 +1038,11 @@ export default function BattleArena({
       if (isAttackerMatch) {
         let newHand = p.actionCardsHand ? [...p.actionCardsHand] : [];
         if (actionCard?.instanceId) {
+          const prevLen = newHand.length;
           newHand = newHand.filter(c => c.instanceId !== actionCard.instanceId);
-          newHand.push(...drawRandomCards(1));
+          if (newHand.length < prevLen) {
+            newHand.push(...drawRandomCards(1));
+          }
         } else if (actionCard?.id || actionCard?.name) {
           const cardIdx = newHand.findIndex(c => (c.instanceId && c.instanceId === actionCard.instanceId) || (c.id && c.id === actionCard.id) || (c.name && c.name === actionCard.name));
           if (cardIdx !== -1) {
@@ -1491,8 +1502,12 @@ export default function BattleArena({
         updated.energyTokens = Math.max(0, updated.energyTokens - costET);
         updated.turnActionCompleted = true;
         if (playedInstanceId) {
-          updated.actionCardsHand = (updated.actionCardsHand || []).filter(c => c.instanceId !== playedInstanceId);
-          updated.actionCardsHand.push(...drawRandomCards(1));
+          const prevHand = updated.actionCardsHand || [];
+          const filteredHand = prevHand.filter(c => c.instanceId !== playedInstanceId);
+          updated.actionCardsHand = filteredHand;
+          if (filteredHand.length < prevHand.length) {
+            updated.actionCardsHand.push(...drawRandomCards(1));
+          }
         }
       }
 
@@ -1728,8 +1743,11 @@ export default function BattleArena({
       if (p.id === attackerId) {
         let newHand = updated.actionCardsHand || [];
         if (playedInstanceId) {
+          const prevLen = newHand.length;
           newHand = newHand.filter(c => c.instanceId !== playedInstanceId);
-          newHand.push(...drawRandomCards(1));
+          if (newHand.length < prevLen) {
+            newHand.push(...drawRandomCards(1));
+          }
         }
         if (stolenCard) {
           newHand.push({ ...stolenCard, instanceId: `stolen_${Date.now()}_${Math.random()}` });
@@ -1803,8 +1821,11 @@ export default function BattleArena({
       if (p.id === attackerId) {
         let newHand = p.actionCardsHand || [];
         if (playedInstanceId) {
+          const prevLen = newHand.length;
           newHand = newHand.filter(c => c.instanceId !== playedInstanceId);
-          newHand.push(...drawRandomCards(1));
+          if (newHand.length < prevLen) {
+            newHand.push(...drawRandomCards(1));
+          }
         }
         return {
           ...p,
@@ -1896,8 +1917,11 @@ export default function BattleArena({
       if (p.id === playerId) {
         let newHand = p.actionCardsHand || [];
         if (playedInstanceId) {
+          const prevLen = newHand.length;
           newHand = newHand.filter(c => c.instanceId !== playedInstanceId);
-          newHand.push(...drawRandomCards(1));
+          if (newHand.length < prevLen) {
+            newHand.push(...drawRandomCards(1));
+          }
         } else {
           // If retreated directly from combat modal, consume 1 RETREAT card from hand
           const retreatCardIdx = newHand.findIndex(c => (c.name || c.id || '').toUpperCase().includes('RETREAT'));
@@ -2744,13 +2768,34 @@ export default function BattleArena({
 
             <button
               className="btn-hud-undo"
-              onClick={() => setIsFateCardModalOpen(true)}
+              onClick={() => {
+                const nextMode = playDeckMode === 'physical' ? 'digital' : 'physical';
+                soundFX?.playClick?.();
+                setPlayDeckMode(nextMode);
+              }}
+              style={{
+                borderColor: playDeckMode === 'physical' ? '#39ff14' : 'rgba(0, 240, 255, 0.5)',
+                color: playDeckMode === 'physical' ? '#86efac' : '#7dd3fc',
+                background: playDeckMode === 'physical' ? 'rgba(57, 255, 20, 0.14)' : 'rgba(0, 240, 255, 0.08)'
+              }}
+              title="Toggle per-device deck mode: Digital Hand vs Physical Cards (saved locally)"
+            >
+              <QrCode size={15} />
+              <span>{playDeckMode === 'physical' ? 'PHYSICAL' : 'DIGITAL'}</span>
+            </button>
+
+            <button
+              className="btn-hud-undo"
+              onClick={() => {
+                setFateModalInitialPanel(playDeckMode === 'physical' ? 'scan' : 'hand');
+                setIsFateCardModalOpen(true);
+              }}
               disabled={isCautionPlayersTurn}
               style={{ borderColor: '#a855f7', color: '#d8b4fe', opacity: isCautionPlayersTurn ? 0.45 : 1 }}
               title="Open Chance / Fate Cards"
             >
               <Sparkles size={15} />
-              <span>FATE ({activePlayer?.fateCardsHand?.length || 0})</span>
+              <span>{playDeckMode === 'physical' ? 'FATE SCAN' : `FATE (${activePlayer?.fateCardsHand?.length || 0})`}</span>
             </button>
 
             <button
@@ -3386,31 +3431,51 @@ export default function BattleArena({
                 style={{
                   margin: '18px 0 6px 0',
                   display: 'grid',
-                  gridTemplateColumns: '1.2fr 1.2fr 1.1fr 0.9fr',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))',
                   gap: '8px',
                   width: '100%',
-                  maxWidth: '680px'
+                  maxWidth: '760px'
                 }}
               >
                 <button
                   className="btn-play-card-cta"
                   disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
-                  onClick={() => setShowCardActionModal(true)}
+                  onClick={() => {
+                    setActionModalInitialPanel(playDeckMode === 'physical' ? 'scan' : 'hand');
+                    setShowCardActionModal(true);
+                  }}
                   style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #FBC80D, #0077ff)', color: '#000', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
                 >
                   <Swords size={16} />
-                  <span>PLAY ACTION CARD</span>
+                  <span>{playDeckMode === 'physical' ? 'USE PHYSICAL CARD' : 'PLAY ACTION CARD'}</span>
                 </button>
 
                 <button
                   className="btn-play-card-cta"
                   disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
-                  onClick={() => setShowDiscardModal(true)}
-                  style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #999999, #666666)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                  onClick={() => {
+                    soundFX?.playClick?.();
+                    setActionModalInitialPanel('scan');
+                    setShowCardActionModal(true);
+                  }}
+                  style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #00f0ff, #00c853)', color: '#03121a', fontWeight: '900', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                  title="Open directly to inline code entry / camera scan (1-popup flow)"
                 >
-                  <Trash2 size={16} />
-                  <span>DISCARD CARD</span>
+                  <QrCode size={16} />
+                  <span>SCAN CARD</span>
                 </button>
+
+                {playDeckMode !== 'physical' && (
+                  <button
+                    className="btn-play-card-cta"
+                    disabled={activePlayer.turnActionCompleted || isCautionPlayersTurn}
+                    onClick={() => setShowDiscardModal(true)}
+                    style={{ opacity: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 0.4 : 1, cursor: (activePlayer.turnActionCompleted || isCautionPlayersTurn) ? 'not-allowed' : 'pointer', padding: '12px 10px', fontSize: '0.82rem', background: 'linear-gradient(90deg, #999999, #666666)', color: '#fff', fontWeight: 'bold', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                  >
+                    <Trash2 size={16} />
+                    <span>DISCARD CARD</span>
+                  </button>
+                )}
 
                 {!activePlayer.claimedTurnET && !isCautionPlayersTurn && (
                   <button
@@ -3618,7 +3683,12 @@ export default function BattleArena({
           <CardActionModal
             activePlayer={activePlayer}
             allPlayers={players}
-            onClose={() => setShowCardActionModal(false)}
+            playMode={playDeckMode}
+            initialPanel={actionModalInitialPanel}
+            onClose={() => {
+              setShowCardActionModal(false);
+              setActionModalInitialPanel(null);
+            }}
             onInitiateCombat={handleInitiateCombat}
             onApplyInstantEffect={handleApplyInstantEffect}
             onOpenKontrol={(atk, targetId, playedInstanceId) => setActiveKontrolData({ attacker: atk, initialTargetId: targetId, playedInstanceId })}
@@ -3795,9 +3865,12 @@ export default function BattleArena({
           return (
             <FateCardModal
               isOpen={isFateCardModalOpen}
+              playMode={playDeckMode}
+              initialPanel={fateModalInitialPanel}
               onClose={() => {
                 setIsFateCardModalOpen(false);
                 setFateModalPlayerId(null);
+                setFateModalInitialPanel(null);
               }}
               fateCards={fateTargetPlayer?.fateCardsHand || []}
               allPlayers={players}
