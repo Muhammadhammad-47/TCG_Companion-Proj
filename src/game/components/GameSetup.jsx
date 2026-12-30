@@ -11,6 +11,8 @@ import { authService } from '../../services/authService';
 import { characterLicenseService, FREE_USAGE_LIMIT } from '../../services/characterLicenseService';
 import CharacterUnlockModal from '../../components/CharacterUnlockModal';
 import { createGameRoom, updateGameRoom, fetchGameRoom, subscribeToGameRoom } from '../../services/roomService';
+import DeckModeToggle from './DeckModeToggle';
+import { usePlayDeckMode } from '../utils/playDeckMode';
 
 
 export default function GameSetup({ onStartGame, onBack }) {
@@ -20,6 +22,8 @@ export default function GameSetup({ onStartGame, onBack }) {
   const [copiedRoomCode, setCopiedRoomCode] = useState(false);
   const [startingPlayerIndex, setStartingPlayerIndex] = useState(0);
   const [turnDirection, setTurnDirection] = useState('clockwise');
+  const [fateCardsEnabled, setFateCardsEnabled] = useState(true);
+  const [playDeckMode, setPlayDeckMode] = usePlayDeckMode();
 
   const [players, setPlayers] = useState(() =>
     charKeys.map((key, idx) => {
@@ -86,6 +90,8 @@ export default function GameSetup({ onStartGame, onBack }) {
           turnNumber: 1,
           roundNumber: 1,
           direction: turnDirection,
+          fateCardsEnabled,
+          cardPlayMode: playDeckMode,
           players: hydratedSetupPlayers
         });
         if (mounted && res?.roomCode) {
@@ -170,12 +176,14 @@ export default function GameSetup({ onStartGame, onBack }) {
         turnNumber: 1,
         roundNumber: 1,
         direction: turnDirection,
+        fateCardsEnabled,
+        cardPlayMode: playDeckMode,
         cautionPlayerIds: cautionIds,
         players: hydratedSetupPlayers
       }).catch(() => {});
     }, 200);
     return () => clearTimeout(timer);
-  }, [setupRoomCode, players, startingPlayerIndex, turnDirection]);
+  }, [setupRoomCode, players, startingPlayerIndex, turnDirection, fateCardsEnabled, playDeckMode]);
 
   // Handle uploading user's own Avatar character
   const handleUploadCustomAvatar = (e, playerIdx = 0) => {
@@ -493,7 +501,9 @@ export default function GameSetup({ onStartGame, onBack }) {
       players: ordered,
       direction: turnDirection,
       turnTimerDuration: 60,
-      roomCode: setupRoomCode
+      roomCode: setupRoomCode,
+      fateCardsEnabled,
+      cardPlayMode: playDeckMode
     });
   };
 
@@ -1245,6 +1255,117 @@ export default function GameSetup({ onStartGame, onBack }) {
                 <div className="score-hint-text" style={{ fontSize: '0.72rem', color: '#CBD5E1', marginTop: '2px' }}>
                   Official base HP is 100 (Max 200 HP). Level 2 unlocks at 150+ HP.
                 </div>
+              </div>
+            </div>
+
+            {/* Match Options: Fate Cards & Digital / Physical Mode */}
+            <div className="setup-box-block" data-testid="setup-match-options">
+              <span className="setup-section-label">CARDS &amp; FATE OPTIONS</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '6px' }}>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  padding: '9px 12px',
+                  borderRadius: '12px',
+                  border: `1.5px solid ${fateCardsEnabled ? 'rgba(168, 85, 247, 0.55)' : 'rgba(148, 163, 184, 0.35)'}`,
+                  background: fateCardsEnabled
+                    ? 'linear-gradient(90deg, rgba(168, 85, 247, 0.16), rgba(6, 16, 28, 0.92))'
+                    : 'rgba(15, 23, 42, 0.78)'
+                }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: '1 1 180px' }}>
+                    <div style={{
+                      fontSize: '0.76rem',
+                      fontWeight: '900',
+                      letterSpacing: '0.6px',
+                      color: fateCardsEnabled ? '#e9d5ff' : '#94a3b8',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}>
+                      <Sparkles size={14} />
+                      <span>{fateCardsEnabled ? 'FATE CARDS: ON' : 'FATE CARDS: OFF'}</span>
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#cbd5e1', lineHeight: 1.3 }}>
+                      {fateCardsEnabled
+                        ? 'Rolling doubles opens & draws a Fate Card for that player.'
+                        : 'Fate Cards disabled for this match (applies to all players).'}
+                    </div>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Use Fate Cards"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      background: 'rgba(2, 6, 18, 0.85)',
+                      border: `1.5px solid ${fateCardsEnabled ? 'rgba(168, 85, 247, 0.5)' : 'rgba(148, 163, 184, 0.35)'}`,
+                      borderRadius: '10px',
+                      padding: '3px',
+                      gap: '3px',
+                      flexShrink: 0
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={fateCardsEnabled}
+                      onClick={() => {
+                        soundFX.playMenuHover();
+                        setFateCardsEnabled(true);
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        background: fateCardsEnabled ? 'linear-gradient(90deg, rgba(168, 85, 247, 0.45), rgba(217, 70, 239, 0.35))' : 'transparent',
+                        color: fateCardsEnabled ? '#f5f3ff' : '#94a3b8',
+                        fontSize: '0.78rem',
+                        fontWeight: fateCardsEnabled ? '900' : '700',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        boxShadow: fateCardsEnabled ? 'inset 0 0 0 1px rgba(216, 180, 254, 0.7)' : 'none'
+                      }}
+                    >
+                      ON
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!fateCardsEnabled}
+                      onClick={() => {
+                        soundFX.playMenuHover();
+                        setFateCardsEnabled(false);
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        background: !fateCardsEnabled ? 'rgba(100, 116, 139, 0.35)' : 'transparent',
+                        color: !fateCardsEnabled ? '#f8fafc' : '#94a3b8',
+                        fontSize: '0.78rem',
+                        fontWeight: !fateCardsEnabled ? '900' : '700',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        boxShadow: !fateCardsEnabled ? 'inset 0 0 0 1px rgba(148, 163, 184, 0.7)' : 'none'
+                      }}
+                    >
+                      OFF
+                    </button>
+                  </div>
+                </div>
+
+                <DeckModeToggle
+                  mode={playDeckMode}
+                  variant="banner"
+                  onChange={(nextMode) => {
+                    soundFX.playMenuHover();
+                    setPlayDeckMode(nextMode);
+                  }}
+                  note={playDeckMode === 'physical'
+                    ? 'Applies to Action & Fate Cards on this device. Switch anytime during the match.'
+                    : 'Use digital Action & Fate hands on this device. Switch anytime during the match.'}
+                />
               </div>
             </div>
           </div>

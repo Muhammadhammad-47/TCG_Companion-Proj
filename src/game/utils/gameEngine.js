@@ -199,6 +199,7 @@ export function resolveDiceCombat({
       absorbedByShield: 0,
       zombiePoisonCured: false,
       appliesPoison: false,
+      poisonStacks: 0,
       appliesStun: false,
       burnStacks: 0,
       revealCards: false,
@@ -219,6 +220,7 @@ export function resolveDiceCombat({
       absorbedByShield: 0,
       zombiePoisonCured: false,
       appliesPoison: false,
+      poisonStacks: 0,
       appliesStun: false,
       burnStacks: 0,
       revealCards: false,
@@ -241,6 +243,7 @@ export function resolveDiceCombat({
       absorbedByShield: 0,
       zombiePoisonCured: false,
       appliesPoison: false,
+      poisonStacks: 0,
       appliesStun: false,
       burnStacks: 0,
       revealCards: false,
@@ -440,18 +443,18 @@ export function resolveDiceCombat({
     netHPDamage = 0; // Handled directly in BattleArena stat resolution
   }
 
-  // 6. Zombie Fire / Lightning Weakness: Removes 1 Poison card on hit
+  // 6. Zombie Fire / Lightning Weakness: Removes 1 Poison card on successful hit (unless immune to Fire)
   let zombiePoisonCured = false;
-  if (defender.isZombie && (moveElement === 'Fire' || moveElement === 'Lightning')) {
+  if (clashWon && defender.isZombie && (moveElement === 'Fire' || moveElement === 'Lightning') && !(moveElement === 'Fire' && hasActiveFireShield)) {
     zombiePoisonCured = true;
   }
 
-  // 7. Check special effects
+  // 7. Check special effects (status effects only apply on successful hit)
   const isPoisonX2 = actionCard?.id === 'poison_x2' || actionCard?.name === 'POISON X2';
   const isPoisonX1 = actionCard?.id === 'poison_x1' || actionCard?.name === 'POISON X1' || actionCard?.name?.includes('POISON');
-  const appliesPoison = characterMove?.appliesPoison || isPoisonX1 || isPoisonX2 || isAttackerZombie;
-  const poisonStacks = isPoisonX2 ? 2 : (appliesPoison ? 1 : 0);
-  const appliesStun = characterMove?.appliesStun || characterMove?.stun || actionCard?.name?.includes('FREEZE') || false;
+  const appliesPoison = clashWon && !defender.sacredProtection && (characterMove?.appliesPoison || isPoisonX1 || isPoisonX2 || isAttackerZombie);
+  const poisonStacks = !appliesPoison ? 0 : (isPoisonX2 ? 2 : 1);
+  const appliesStun = clashWon && (characterMove?.appliesStun || characterMove?.stun || actionCard?.name?.includes('FREEZE') || false);
   const healsAttacker = clashWon ? (characterMove?.healsAttacker || 0) : 0;
   
   let burnStacks = 0;

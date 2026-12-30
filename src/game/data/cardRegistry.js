@@ -383,15 +383,15 @@ export function findMatchingHandCard(hand = [], canonicalCard) {
 }
 
 /**
- * Build compact lookup prompt listing for AI camera artwork recognition.
+ * Build compact lookup prompt listing for AI camera artwork recognition (kept terse for low token usage).
  */
 export function buildRecognitionCatalogText() {
   const allCards = Array.from(CARD_BY_CODE.values());
   const actionLines = allCards
     .filter((c) => c.cardGroup === 'ACTION')
-    .map((c) => `${c.code}: ${c.name} (${c.pack}, ${c.type}, ${c.costET} ET${c.element ? `, ${c.element}` : ''})`);
+    .map((c) => `${c.code} ${c.name} (${c.costET} ET${c.element ? ` ${c.element}` : ''})`);
   const fateLines = allCards
     .filter((c) => c.cardGroup === 'FATE')
-    .map((c) => `${c.code}: ${c.name} (FATE)`);
+    .map((c) => `${c.code} ${c.name}`);
   return [...actionLines, ...fateLines].join('\n');
 }

@@ -744,6 +744,8 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
   let revealTargetHand = false;
   let isSuccessfulAttack = false;
   let boomerangReflected = false;
+  let wasRedirected = false;
+  let wasFullDodged = false;
 
   let newAttackerState = { ...attackerState };
   let newDefenderState = defenderState ? { ...defenderState } : null;
@@ -1213,16 +1215,13 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       }
 
       let finalDamage = baseAP;
+      const isDrainCard = cardName === 'DRAIN';
+      const isVampireCard = cardName === 'VAMPIRE LIFE STEAL';
+      const isBackStabCard = cardName === 'BACK STAB';
 
-      if (cardName === 'DRAIN') {
-        if (newDefenderState) {
-          const stolen = newDefenderState.energyTokens || 0;
-          newDefenderState.energyTokens = 0;
-          newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolen;
-          log += ` ⚡ DRAIN successful! Stole all ${stolen} Energy Tokens from ${newDefenderState.name}!`;
-        }
-        finalDamage = 0; // Handled directly above
-      } else if (cardName === 'BACK STAB') {
+      if (isDrainCard) {
+        finalDamage = 0; // Handled directly after Dodge/Misdirect checks
+      } else if (isBackStabCard) {
         // BACK STAB: Only available in 3+ player mode with Soul Alliance active
         // Per official rules: "Back Stab is only used when Soul Alliance is available 3+ players"
         const playerCount = gameState?.players?.length || 2;
@@ -1230,51 +1229,13 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           log += ` ⚔️ BACK STAB cannot be used! This card is only available in 3+ player matches (currently ${playerCount} players).`;
           return { newAttackerState, newDefenderState, log, cardBlocked: true };
         }
-
-        // Back stab bypasses shields and basic defenses
-        if (newDefenderState) {
-          newDefenderState.shield = 0; // Bypass shield
-          newDefenderState.hasBasicShield = false;
-          newDefenderState.hasAdvanceShield = false;
-          newDefenderState.hasFireShield = false;
-          newDefenderState.immuneFire = false;
-          newDefenderState.hasDefendBasic = false; // Bypass basic defense
-          finalDamage = Math.max(35, baseAP || 25);
-          log += ` ⚔️ BACK STAB hit! Bypassed all defenses for ${finalDamage} AP damage!`;
-        }
-      } else if (cardName === 'VAMPIRE LIFE STEAL') {
-        // VAMPIRE LIFE STEAL: Must win dice clash. On hit, steals 1 ET + 10 HP immediately (Turn 1) + 2 more turns (3 turns total)
-        if (newDefenderState) {
-          const stolenHp = Math.min(10, newDefenderState.hp);
-          const stolenEt = Math.min(1, newDefenderState.energyTokens || 0);
-          newDefenderState.hp = Math.max(0, newDefenderState.hp - stolenHp);
-          newDefenderState.energyTokens = Math.max(0, (newDefenderState.energyTokens || 0) - stolenEt);
-          newAttackerState.hp = Math.min(newAttackerState.maxHp || 100, newAttackerState.hp + stolenHp);
-          newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolenEt;
-          log += ` 🧛 VAMPIRE LIFE STEAL hit! Stole ${stolenHp} HP and ${stolenEt} ET (1/3 turns).`;
-
-          // Apply remaining 2-turn duration to defender (3 turns total including hit)
-          if (newDefenderState.sacredProtection) {
-            log += ` ✨ SHIELD SACRED PROTECTION negated Vampire curse!`;
-          } else {
-            newDefenderState.vampireStealStack = (newDefenderState.vampireStealStack || 0) + 1;
-            newDefenderState.vampireStealTurnsLeft = 2;
-            newDefenderState.vampireAttackerId = newAttackerState.playerId || newAttackerState.id || attackerChar?.id || null;
-            newDefenderState.vampireStealActivated = true; // Flag to prevent multiple hits
-            log += ` 🧛 VAMPIRE curse active for 2 more turns (3 turns total: -10 HP & -1 ET/turn)!`;
-          }
-        }
-        finalDamage = 0; // Handled directly above
+        finalDamage = Math.max(35, baseAP || 25);
+      } else if (isVampireCard) {
+        finalDamage = 0; // Handled directly after Dodge/Misdirect checks
       } else if (cardName === 'FIRE INFERNO LOCK') {
-        // FIRE INFERNO LOCK: -20 HP, apply burn, spreads to neighbors
+        // FIRE INFERNO LOCK: -20 HP (burn applied after Fire Immunity / Dodge / Misdirect checks)
         if (newDefenderState) {
           finalDamage = 20;
-          if (newDefenderState.sacredProtection) {
-            log += ` 🔥🔥 FIRE INFERNO LOCK dealt 20 AP (✨ SHIELD SACRED PROTECTION negated burn status!).`;
-          } else {
-            newDefenderState.burnCount = (newDefenderState.burnCount || 0) + 1;
-            log += ` 🔥🔥 FIRE INFERNO LOCK! Deal 20 AP and applied burn status! Must roll doubles each turn to extinguish.`;
-          }
         }
       }
 
@@ -1293,7 +1254,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       }
 
       // TRAP CONSUMPTION (Only triggers if defender actually played an active valid defense card)
-      if (newDefenderState && finalDamage > 0 && defCard) {
+      if (newDefenderState && (finalDamage > 0 || isDrainCard || isVampireCard) && defCard) {
         if (newDefenderState.hasMisdirect) {
           // MISDIRECT: Try to redirect attack to random other player or fail with -20 HP penalty
           const redirectSuccess = Math.random() > 0.4; // 60% chance to redirect
@@ -1302,6 +1263,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
             log += ` 🔀 MISDIRECT TRIGGERED! Attack redirected!`;
             // Attack is negated for original defender
             finalDamage = 0;
+            wasRedirected = true;
           } else {
             log += ` 🪞 MISDIRECT FAILED! Defender failed redirection and takes full attack damage.`;
           }
@@ -1318,6 +1280,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
             if (rolledDoubles) {
               log += ` 💨 DODGE FULL GUARD SUCCESS! Rolled doubles, evaded all damage!`;
               finalDamage = 0;
+              wasFullDodged = true;
             } else if (isBlitzActive) {
               log += ` 💨 DODGE FULL GUARD partially successful vs Blitz (50% damage reduction)!`;
               finalDamage = Math.floor(finalDamage * 0.5);
@@ -1430,7 +1393,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       const isFireFlameAttack = cardName.includes('FIRE FLAME') || cardName.includes('FIRE INFERNO') || selectedUpper.includes('FIRE FLAME') || selectedUpper.includes('FIRE INFERNO');
       const isPoisonAttack = isPoisonAttackCard;
       const hasExemptFireFlameShield = Boolean(newDefenderState?.hasAdvanceShield || newDefenderState?.sacredProtection || newDefenderState?.hasFireShield || newDefenderState?.immuneFire);
-      if (newDefenderState?.shield > 0 && finalDamage > 0) {
+      if (newDefenderState?.shield > 0 && finalDamage > 0 && !isBackStabCard) {
         if (newDefenderState.hasBasicShield && (isFireAttack || isPoisonAttack)) {
           log += ` 🛡️🚫 SHIELD BASIC cannot block ${isFireAttack ? 'Fire' : 'Poison'} damage! ${isFireAttack ? 'Fire' : 'Poison'} bypasses basic shield!`;
         } else if (isPoisonAttack) {
@@ -1451,20 +1414,61 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         }
       }
 
+      // An attack that was fully redirected or evaded via DODGE FULL GUARD is NOT a successful hit
+      const attackEvaded = wasRedirected || wasFullDodged || boomerangReflected;
+      isSuccessfulAttack = atkWin && !attackEvaded;
+
+      if (!attackEvaded && newDefenderState) {
+        if (isDrainCard) {
+          const stolen = newDefenderState.energyTokens || 0;
+          newDefenderState.energyTokens = 0;
+          newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolen;
+          log += ` ⚡ DRAIN successful! Stole all ${stolen} Energy Tokens from ${newDefenderState.name}!`;
+        } else if (isBackStabCard) {
+          newDefenderState.shield = 0; // Bypass shield
+          newDefenderState.hasBasicShield = false;
+          newDefenderState.hasAdvanceShield = false;
+          newDefenderState.hasFireShield = false;
+          newDefenderState.immuneFire = false;
+          newDefenderState.hasDefendBasic = false; // Bypass basic defense
+          log += ` ⚔️ BACK STAB hit! Bypassed all defenses for ${finalDamage} AP damage!`;
+        } else if (isVampireCard) {
+          const stolenHp = Math.min(10, newDefenderState.hp);
+          const stolenEt = Math.min(1, newDefenderState.energyTokens || 0);
+          newDefenderState.hp = Math.max(0, newDefenderState.hp - stolenHp);
+          newDefenderState.energyTokens = Math.max(0, (newDefenderState.energyTokens || 0) - stolenEt);
+          newAttackerState.hp = Math.min(newAttackerState.maxHp || 100, newAttackerState.hp + stolenHp);
+          newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolenEt;
+          log += ` 🧛 VAMPIRE LIFE STEAL hit! Stole ${stolenHp} HP and ${stolenEt} ET (1/3 turns).`;
+
+          if (newDefenderState.sacredProtection) {
+            log += ` ✨ SHIELD SACRED PROTECTION negated Vampire curse!`;
+          } else {
+            newDefenderState.vampireStealStack = (newDefenderState.vampireStealStack || 0) + 1;
+            newDefenderState.vampireStealTurnsLeft = 2;
+            newDefenderState.vampireAttackerId = newAttackerState.playerId || newAttackerState.id || attackerChar?.id || null;
+            newDefenderState.vampireStealActivated = true;
+            log += ` 🧛 VAMPIRE curse active for 2 more turns (3 turns total: -10 HP & -1 ET/turn)!`;
+          }
+        }
+      }
+
       // Apply damage to defender
       if (newDefenderState) {
         finalDamage = isNaN(finalDamage) ? 0 : Math.max(0, finalDamage);
         const currentHP = Number(newDefenderState.hp) || 0;
         newDefenderState.hp = Math.max(0, currentHP - finalDamage);
-        log += ` Attack lands! ${newDefenderState.name} takes ${finalDamage} damage (Base: ${baseAP} AP` +
-          (defWeakness && attackElement && defWeakness.includes(attackElement.toLowerCase()) ? ` + Weakness` : '') + `).`;
+        if (!attackEvaded) {
+          log += ` Attack lands! ${newDefenderState.name} takes ${finalDamage} damage (Base: ${baseAP} AP` +
+            (defWeakness && attackElement && defWeakness.includes(attackElement.toLowerCase()) ? ` + Weakness` : '') + `).`;
+        }
 
-        // If Zombie is hit by Fire or Lightning -> removes 1 poison card
+        // If Zombie is hit by Fire or Lightning -> removes 1 poison card (only on un-evaded, non-immune hit)
         let zombiePoisonCleansed = false;
         const isZombieTarget = Boolean(isDefenderZombie || newDefenderState.isZombie || (newDefenderState.poisonCount >= 5) || (newDefenderState.poisonCards >= 5));
         const isFireOrLightningAtk = ['Fire', 'Lightning'].includes(attackElement) || cardName.includes('FIRE') || cardName.includes('LIGHTNING');
 
-        if (isZombieTarget && isFireOrLightningAtk) {
+        if (isZombieTarget && isFireOrLightningAtk && !attackEvaded && !(attackElement === 'Fire' && wasImmuneFire) && !(cardName.includes('FIRE') && wasImmuneFire)) {
           newDefenderState.poisonCount = Math.max(0, (newDefenderState.poisonCount || 0) - 1);
           zombiePoisonCleansed = true;
           log += ` 🔥⚡ Fire/Lightning cleansed 1 Poison card from Zombie! (Poison remaining: ${newDefenderState.poisonCount})`;
@@ -1478,8 +1482,8 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           }
         }
 
-        // If Attacker was Zombie Venom Strike -> Defender gains 1 Poison Card
-        if (isAttackerZombie && !isDefenderZombie) {
+        // If Attacker was Zombie Venom Strike -> Defender gains 1 Poison Card (only on un-evaded hit)
+        if (isAttackerZombie && !isDefenderZombie && !attackEvaded) {
           if (newDefenderState.sacredProtection) {
             log += ` ✨ SHIELD SACRED PROTECTION negated Venom Strike poison!`;
           } else {
@@ -1489,8 +1493,8 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           }
         }
 
-        // If attack was POISON X1 or POISON X2 -> Defender gains poison stacks & marked justPoisoned
-        if (cardName.includes('POISON')) {
+        // If attack was POISON X1 or POISON X2 -> Defender gains poison stacks & marked justPoisoned (only on un-evaded hit)
+        if (cardName.includes('POISON') && !attackEvaded) {
           if (newDefenderState.sacredProtection) {
             log += ` ✨ SHIELD SACRED PROTECTION negated Poison status!`;
           } else {
@@ -1502,37 +1506,49 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           }
         }
 
-        // Apply Burn Status if Fire Flame X1 or X2 (only if not immune to Fire)
+        // Apply Burn Status if Fire Flame X1/X2 or Fire Inferno Lock (only if hit landed & not immune to Fire)
         // FIRE FLAME X1: Burns opponent (-10 HP each turn until doubles are rolled)
         // FIRE FLAME X2: Burns opponent (-20 HP each turn until doubles are rolled)
-        if ((cardName === 'FIRE FLAME X1' || cardName === 'FIRE FLAME X2') && !wasImmuneFire && !newDefenderState.sacredProtection) {
+        if (cardName === 'FIRE INFERNO LOCK' && !attackEvaded && !wasImmuneFire) {
+          if (newDefenderState.sacredProtection) {
+            log += ` 🔥🔥 FIRE INFERNO LOCK dealt 20 AP (✨ SHIELD SACRED PROTECTION negated burn status!).`;
+          } else {
+            newDefenderState.burnCount = (newDefenderState.burnCount || 0) + 1;
+            log += ` 🔥🔥 FIRE INFERNO LOCK! Deal 20 AP and applied burn status! Must roll doubles each turn to extinguish.`;
+          }
+        }
+        if ((cardName === 'FIRE FLAME X1' || cardName === 'FIRE FLAME X2') && !attackEvaded && !wasImmuneFire && !newDefenderState.sacredProtection) {
           const burnTier = cardName === 'FIRE FLAME X2' ? 2 : 1;
           newDefenderState.burnCount = Math.max(newDefenderState.burnCount || 0, burnTier);
           log += ` 🔥 Applied Fire Flame Burn (-${burnTier * 10} HP each turn until doubles are rolled) to ${newDefenderState.name}!`;
-        } else if ((cardName === 'FIRE FLAME X1' || cardName === 'FIRE FLAME X2') && newDefenderState.sacredProtection) {
+        } else if ((cardName === 'FIRE FLAME X1' || cardName === 'FIRE FLAME X2') && !attackEvaded && newDefenderState.sacredProtection) {
           log += ` ✨ SHIELD SACRED PROTECTION negated Fire Flame burn!`;
         }
 
         // Lightning effect: Client feedback Nov 14 (Official LIGHTNING Functionality):
         // LIGHTNING X1: On successful attack, defendant receives -10 HP and attacker receives another turn.
         // LIGHTNING X2: On successful attack, defendant receives -20 HP and attacker receives 2 extra turns.
-        // If attack is not successful, nothing happens and game continues (no extra turn).
+        // If attack is not successful (missed, redirected, or fully dodged), nothing happens and game continues (no extra turn).
         if (cardName.includes('LIGHTNING')) {
-          const extraTurnsAwarded = cardName.includes('X2') ? 2 : 1;
-          newAttackerState.extraTurns = (newAttackerState.extraTurns || 0) + extraTurnsAwarded;
-          log += ` ⚡ Lightning strike successful! ${newDefenderState.name} took -${baseAP} HP and ${newAttackerState.name} receives ${extraTurnsAwarded === 1 ? 'another turn' : '2 extra turns'}!`;
+          if (attackEvaded) {
+            log += ` ⚡ Lightning attack was blocked/redirected. No extra turn awarded.`;
+          } else {
+            const extraTurnsAwarded = cardName.includes('X2') ? 2 : 1;
+            newAttackerState.extraTurns = (newAttackerState.extraTurns || 0) + extraTurnsAwarded;
+            log += ` ⚡ Lightning strike successful! ${newDefenderState.name} took -${baseAP} HP and ${newAttackerState.name} receives ${extraTurnsAwarded === 1 ? 'another turn' : '2 extra turns'}!`;
 
-          // LIGHTNING removes 1 poison card ONLY if defender is in Zombie Mode (5+ poison cards) per client feedback Line 90
-          if (!zombiePoisonCleansed && (newDefenderState.poisonCount >= 5 || newDefenderState.isZombie)) {
-            newDefenderState.poisonCount = Math.max(0, newDefenderState.poisonCount - 1);
-            log += ` ⚡ Lightning cleansed 1 Poison card from Zombie!`;
-            if (newDefenderState.poisonCount < 5 && !newDefenderState.isPermanentZombie) {
-              newDefenderState.hp = newDefenderState.preZombieHp || 100;
-              newDefenderState.isZombie = false;
-              if (newDefenderState.preZombieWeakness) {
-                newDefenderState.weakness = newDefenderState.preZombieWeakness;
+            // LIGHTNING removes 1 poison card ONLY if defender is in Zombie Mode (5+ poison cards) per client feedback Line 90
+            if (!zombiePoisonCleansed && (newDefenderState.poisonCount >= 5 || newDefenderState.isZombie)) {
+              newDefenderState.poisonCount = Math.max(0, newDefenderState.poisonCount - 1);
+              log += ` ⚡ Lightning cleansed 1 Poison card from Zombie!`;
+              if (newDefenderState.poisonCount < 5 && !newDefenderState.isPermanentZombie) {
+                newDefenderState.hp = newDefenderState.preZombieHp || 100;
+                newDefenderState.isZombie = false;
+                if (newDefenderState.preZombieWeakness) {
+                  newDefenderState.weakness = newDefenderState.preZombieWeakness;
+                }
+                log += ` 🌟 ${newDefenderState.name} was cleansed of Zombie curse and restored to human form!`;
               }
-              log += ` 🌟 ${newDefenderState.name} was cleansed of Zombie curse and restored to human form!`;
             }
           }
         }
@@ -1541,7 +1557,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         const currentAttackerChar = attackerChar || KONTROLA_CHARACTERS[newAttackerState.characterId] || {};
         const chosenMove = currentAttackerChar?.attacks?.[attackSelectionName];
         const isLassoOfTruth = Boolean(chosenMove?.revealCards) || (attackSelectionName || '').toUpperCase().includes('LASSO OF TRUTH');
-        if (isLassoOfTruth) {
+        if (isLassoOfTruth && !attackEvaded) {
           revealTargetHand = true;
           log += ` 👁️ VISION X1 (LASSO OF TRUTH): ${newDefenderState.name} must reveal all Action Cards!`;
         }
@@ -1618,7 +1634,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
 
     // Kat's Shadow Purr: Heals attacker + puts defender to sleep (Sleep X1, if and only if attack is successful)
     const isShadowPurr = attackSelectionName && (attackSelectionName.toUpperCase().replace(/\s+/g, '').includes('SHADOWPURR') || attackSelectionName.trim().toUpperCase() === 'SP');
-    if (isShadowPurr && atkWin && newDefenderState) {
+    if (isShadowPurr && isSuccessfulAttack && newDefenderState) {
       newAttackerState.hp = Math.min(newAttackerState.maxHp || 100, newAttackerState.hp + 20);
       if (newDefenderState.sacredProtection) {
         log += ` 😻 SHADOW PURR! ${newAttackerState.name} restored +20 HP (✨ SHIELD SACRED PROTECTION negated Sleep!).`;
@@ -1635,7 +1651,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       attackSelectionName.toUpperCase().includes('PAP STUN') ||
       attackSelectionName.trim().toUpperCase() === 'PAPS'
     );
-    if (isPararazziStun && atkWin && newDefenderState && !isShadowPurr) {
+    if (isPararazziStun && isSuccessfulAttack && newDefenderState && !isShadowPurr) {
       if (newDefenderState.sacredProtection) {
         log += ` 📸 PAPARAZZI STUN! ✨ SHIELD SACRED PROTECTION negated Freeze/Stun!`;
       } else {

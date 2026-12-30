@@ -100,6 +100,10 @@ export default function CautionModePage() {
   const [activeRetreatData, setActiveRetreatData] = useState(null);
   const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
   const [fateCardJustDrawn, setFateCardJustDrawn] = useState(false);
+  const [fateModalDoublesTriggered, setFateModalDoublesTriggered] = useState(false);
+  const [fateModalDoublesCard, setFateModalDoublesCard] = useState(null);
+  const [activePendingFateId, setActivePendingFateId] = useState(null);
+  const handledPendingFateIdsRef = useRef(new Set());
   const [showCardZoneModal, setShowCardZoneModal] = useState(false);
   const [preselectedActionCardId, setPreselectedActionCardId] = useState(null);
   const [cautionBurnResolvedTurnKey, setCautionBurnResolvedTurnKey] = useState(null);
@@ -557,6 +561,41 @@ export default function CautionModePage() {
     linkedRoomPlayerId != null &&
     String(remotePendingCombat.attackerId) === String(linkedRoomPlayerId)
   );
+  const fateCardsEnabled = roomGameState?.fateCardsEnabled !== false;
+
+  // Open FateCardModal on this Caution device when pendingFateCards targets this player
+  useEffect(() => {
+    if (!isJoined || !linkedRoomPlayerId || !fateCardsEnabled || isFateCardModalOpen) return;
+    const pendingList = roomGameState?.pendingFateCards;
+    if (!Array.isArray(pendingList) || pendingList.length === 0) return;
+    const now = Date.now();
+    const match = pendingList.find((entry) => {
+      if (!entry || !entry.id || handledPendingFateIdsRef.current.has(entry.id)) return false;
+      if (String(entry.playerId) !== String(linkedRoomPlayerId)) return false;
+      if (entry.createdAt && (now - entry.createdAt) > 600000) return false;
+      if (entry.cardInstanceId && playDeckMode !== 'physical') {
+        const self = (roomGameState?.players || []).find(p => p && String(p.id) === String(linkedRoomPlayerId));
+        if (self && !(self.fateCardsHand || []).some(c => c.instanceId === entry.cardInstanceId)) {
+          return false;
+        }
+      }
+      return true;
+    });
+    if (!match) return;
+    const self = (roomGameState?.players || []).find(p => p && String(p.id) === String(linkedRoomPlayerId));
+    const hand = self?.fateCardsHand || [];
+    const matchedCard = (match.cardInstanceId && hand.find(c => c.instanceId === match.cardInstanceId))
+      || (match.cardNumber != null ? [...hand].reverse().find(c => c.cardNumber === match.cardNumber) : null)
+      || hand[hand.length - 1]
+      || null;
+    handledPendingFateIdsRef.current.add(match.id);
+    console.log('[Caution][Fate Card] Opening FateCardModal from pendingFateCards:', match);
+    setActivePendingFateId(match.id);
+    setFateModalDoublesCard(matchedCard);
+    setFateModalDoublesTriggered(true);
+    setFateCardJustDrawn(true);
+    setIsFateCardModalOpen(true);
+  }, [isJoined, linkedRoomPlayerId, roomGameState?.pendingFateCards, roomGameState?.players, fateCardsEnabled, isFateCardModalOpen, playDeckMode]);
 
   const hasCautionPausedModal = Boolean(
     activeDiceCombatData ||
@@ -630,6 +669,7 @@ export default function CautionModePage() {
     const d2 = Math.floor(Math.random() * 6) + 1;
     const isDoubles = d1 === d2;
     const burnDmg = (matchedPlayer.burnCount || 1) * 10;
+    const drawnExtFate = (isDoubles && fateCardsEnabled) ? generateFateDeck()[0] : null;
     setCautionExtinguishResult({ success: isDoubles, d1, d2, damage: isDoubles ? 0 : burnDmg });
     soundFX?.playDiceRoll?.();
 
@@ -640,6 +680,7 @@ export default function CautionModePage() {
         ...p,
         hp: nextHp,
         burnCount: isDoubles ? 0 : (p.burnCount || 0),
+        fateCardsHand: drawnExtFate ? [...(p.fateCardsHand || []), drawnExtFate] : (p.fateCardsHand || []),
         isDefeated: nextHp <= 0
       });
     });
@@ -648,7 +689,7 @@ export default function CautionModePage() {
       turn: roomGameState?.turnNumber || 1,
       actor: matchedPlayer.name,
       action: isDoubles
-        ? `💧 Rolled doubles [${d1}, ${d2}] and EXTINGUISHED the Fire Flame! (0 HP) (Caution Mode)`
+        ? `💧 Rolled doubles [${d1}, ${d2}] and EXTINGUISHED the Fire Flame! (0 HP)${drawnExtFate ? ` 🌟 Claimed Fate Card #${drawnExtFate.cardNumber} (${drawnExtFate.title})!` : ''} (Caution Mode)`
         : `🔥 Rolled [${d1}, ${d2}] (no doubles) — suffered -${burnDmg} HP Fire Flame Burn! (Caution Mode)`,
       type: isDoubles ? 'heal' : 'burn',
       amount: isDoubles ? '0 HP' : `-${burnDmg} HP`
@@ -657,10 +698,25 @@ export default function CautionModePage() {
     if (isDoubles) soundFX?.playEnergy?.();
     else soundFX?.playDamage?.();
 
+    const trigNow = Date.now();
+    const extPending = (isDoubles && fateCardsEnabled)
+      ? [{
+          id: `fate_trig_${trigNow}_ext_${matchedPlayer.id}`,
+          playerId: matchedPlayer.id,
+          cardInstanceId: drawnExtFate?.instanceId || null,
+          cardNumber: drawnExtFate?.cardNumber || null,
+          createdAt: trigNow,
+          source: 'doubles'
+        }]
+      : [];
+
     await commitRoomStateUpdate({
       ...roomGameState,
       players: updatedPlayers,
       pendingCombat: null,
+      pendingFateCards: extPending.length > 0
+        ? [...((roomGameState?.pendingFateCards || []).filter(e => e && (!e.createdAt || (trigNow - e.createdAt) < 600000))), ...extPending]
+        : (roomGameState?.pendingFateCards || []),
       history: [newLog, ...(roomGameState?.history || [])]
     });
 
@@ -700,7 +756,7 @@ export default function CautionModePage() {
   };
 
   const handleCautionDrawFateCard = async () => {
-    if (!matchedPlayer || !roomGameState) return;
+    if (!matchedPlayer || !roomGameState || !fateCardsEnabled) return;
     const drawn = generateFateDeck()[0];
     if (!drawn) return;
     const updatedPlayers = roomPlayers.map(p => (
@@ -735,11 +791,19 @@ export default function CautionModePage() {
       amount: `#${card.cardNumber}`
     };
     soundFX?.playEnergy?.();
+    const playedPendingId = activePendingFateId;
     setIsFateCardModalOpen(false);
+    setFateCardJustDrawn(false);
+    setFateModalDoublesTriggered(false);
+    setFateModalDoublesCard(null);
+    setActivePendingFateId(null);
     await commitRoomStateUpdate({
       ...roomGameState,
       players: nextPlayers,
       pendingCombat: null,
+      pendingFateCards: playedPendingId
+        ? (roomGameState?.pendingFateCards || []).filter(e => e && e.id !== playedPendingId)
+        : (roomGameState?.pendingFateCards || []),
       history: [newLog, ...(roomGameState?.history || [])]
     });
   };
@@ -1096,6 +1160,8 @@ export default function CautionModePage() {
 
     const { attacker, defender, actionCard, characterMove, totalET } = combatData;
     const damage = result?.damageDealt || 0;
+    const drawnAtkFate = (fateCardsEnabled && result?.atkDoubles) ? generateFateDeck()[0] : null;
+    const drawnDefFate = (fateCardsEnabled && result?.defDoubles) ? generateFateDeck()[0] : null;
 
     const updatedPlayers = roomPlayers.map(p => {
       if (String(p.id) === String(attacker.id)) {
@@ -1117,7 +1183,6 @@ export default function CautionModePage() {
           else updatedCharMoves.shift();
         }
 
-        const drawnAtkFate = result?.atkDoubles ? generateFateDeck()[0] : null;
         const nextA = {
           ...p,
           energyTokens: Math.max(0, (p.energyTokens || 0) - (totalET || 0)),
@@ -1142,18 +1207,42 @@ export default function CautionModePage() {
             hasBasicShield: false,
             hasAdvanceShield: false,
             hasFireShield: false,
+            immuneFire: false,
             sacredProtection: false
           } : {}),
           isDefeated: nextHp <= 0,
-          poisonCards: (p.poisonCards || 0) + (result?.poisonStacks || 0),
-          poisonCount: (p.poisonCards || 0) + (result?.poisonStacks || 0),
+          poisonCards: (p.poisonCards || 0) + (result?.isMiss ? 0 : (result?.poisonStacks || 0)),
+          poisonCount: (p.poisonCards || 0) + (result?.isMiss ? 0 : (result?.poisonStacks || 0)),
           burnCount: (p.burnCount || 0) + (result?.isMiss ? 0 : (result?.burnStacks || 0)),
-          fateCardsHand: result?.defDoubles ? [...(p.fateCardsHand || []), generateFateDeck()[0]] : (p.fateCardsHand || [])
+          fateCardsHand: drawnDefFate ? [...(p.fateCardsHand || []), drawnDefFate] : (p.fateCardsHand || [])
         };
         return checkZombieStatus(nextD);
       }
       return p;
     });
+
+    const trigNow = Date.now();
+    const newPendingFateCards = [];
+    if (fateCardsEnabled && result?.atkDoubles && attacker?.id != null) {
+      newPendingFateCards.push({
+        id: `fate_trig_${trigNow}_atk_${attacker.id}`,
+        playerId: attacker.id,
+        cardInstanceId: drawnAtkFate?.instanceId || null,
+        cardNumber: drawnAtkFate?.cardNumber || null,
+        createdAt: trigNow,
+        source: 'doubles'
+      });
+    }
+    if (fateCardsEnabled && result?.defDoubles && defender?.id != null) {
+      newPendingFateCards.push({
+        id: `fate_trig_${trigNow}_def_${defender.id}`,
+        playerId: defender.id,
+        cardInstanceId: drawnDefFate?.instanceId || null,
+        cardNumber: drawnDefFate?.cardNumber || null,
+        createdAt: trigNow,
+        source: 'doubles'
+      });
+    }
 
     const newLog = {
       turn: roomGameState?.turnNumber || 1,
@@ -1165,6 +1254,7 @@ export default function CautionModePage() {
       amount: damage > 0 ? `-${damage} HP` : ''
     };
 
+    const existingPending = (roomGameState?.pendingFateCards || []).filter(e => e && (!e.createdAt || (trigNow - e.createdAt) < 600000));
     const nextState = advanceTurn({
       ...roomGameState,
       activePlayerIndex: (typeof roomGameState.activePlayerIndex === 'number' && roomPlayers[roomGameState.activePlayerIndex])
@@ -1172,6 +1262,7 @@ export default function CautionModePage() {
         : Math.max(0, roomPlayers.findIndex(p => String(p.id) === String(matchedPlayer.id))),
       players: updatedPlayers,
       pendingCombat: null,
+      pendingFateCards: newPendingFateCards.length > 0 ? [...existingPending, ...newPendingFateCards] : existingPending,
       history: [newLog, ...(roomGameState?.history || [])]
     });
     await commitRoomStateUpdate(nextState);
@@ -1183,15 +1274,12 @@ export default function CautionModePage() {
       damage,
       atkDoubles: Boolean(result?.atkDoubles),
       defDoubles: Boolean(result?.defDoubles),
-      isMiss: Boolean(result?.isMiss)
+      isMiss: Boolean(result?.isMiss),
+      fateCardsEnabled
     });
 
-    const localRolledDoubles = (result?.atkDoubles && String(attacker.id) === String(matchedPlayer.id))
-      || (result?.defDoubles && defender && String(defender.id) === String(matchedPlayer.id));
-    if (localRolledDoubles) {
-      console.log('[Caution][Fate Card] Local player rolled doubles — opening FateCardModal for', matchedPlayer?.name);
-      setFateCardJustDrawn(true);
-      setIsFateCardModalOpen(true);
+    if (newPendingFateCards.length > 0) {
+      console.log('[Caution][Fate Card] Queued doubles Fate Card trigger(s):', newPendingFateCards);
     }
   };
 
@@ -1500,6 +1588,12 @@ export default function CautionModePage() {
                 setLinkedRoomPlayerId(null);
                 setActiveSession(null);
                 setShowPreviewVerifyModal(false);
+                setIsFateCardModalOpen(false);
+                setFateCardJustDrawn(false);
+                setFateModalDoublesTriggered(false);
+                setFateModalDoublesCard(null);
+                setActivePendingFateId(null);
+                handledPendingFateIdsRef.current.clear();
                 setTurnError(null);
                 setSyncStatus('');
               }}
@@ -1666,6 +1760,18 @@ export default function CautionModePage() {
                   >
                     {isSyncing ? 'SYNCING...' : 'CONNECT'}
                   </button>
+                </div>
+
+                <div style={{ marginTop: '12px' }}>
+                  <DeckModeToggle
+                    mode={playDeckMode}
+                    variant="banner"
+                    onChange={(nextMode) => {
+                      soundFX?.playMenuSelect?.();
+                      setPlayDeckMode(nextMode);
+                    }}
+                    note="Choose how you play Action & Fate Cards on this device. Switch anytime."
+                  />
                 </div>
               </div>
 
@@ -1888,6 +1994,9 @@ export default function CautionModePage() {
                   <DeckModeToggle
                     mode={playDeckMode}
                     variant="banner"
+                    note={hasUsedSessionActionCard
+                      ? '1 Action Card already used in this session (kept after rejoining). You can still claim +1 ET, defend, and use Fate Cards.'
+                      : null}
                     onChange={(nextMode) => {
                       soundFX?.playClick?.();
                       setPlayDeckMode(nextMode);
@@ -2009,18 +2118,28 @@ export default function CautionModePage() {
                     )}
                     <button
                       className="caution-secondary-btn"
-                      onClick={() => setIsFateCardModalOpen(true)}
+                      disabled={!fateCardsEnabled}
+                      onClick={() => {
+                        if (!fateCardsEnabled) return;
+                        setFateModalDoublesTriggered(false);
+                        setFateModalDoublesCard(null);
+                        setActivePendingFateId(null);
+                        setIsFateCardModalOpen(true);
+                      }}
                       style={{
-                        borderColor: '#c084fc',
-                        background: 'rgba(168, 85, 247, 0.16)',
-                        color: '#e9d5ff',
+                        borderColor: fateCardsEnabled ? '#c084fc' : 'rgba(148, 163, 184, 0.35)',
+                        background: fateCardsEnabled ? 'rgba(168, 85, 247, 0.16)' : 'rgba(15, 23, 42, 0.6)',
+                        color: fateCardsEnabled ? '#e9d5ff' : '#94a3b8',
                         padding: '12px 16px',
                         fontSize: '0.9rem',
                         fontWeight: '800',
-                        justifyContent: 'center'
+                        justifyContent: 'center',
+                        opacity: fateCardsEnabled ? 1 : 0.55,
+                        cursor: fateCardsEnabled ? 'pointer' : 'not-allowed'
                       }}
+                      title={fateCardsEnabled ? 'Open Fate Cards' : 'Fate Cards are turned OFF for this match'}
                     >
-                      <span>{playDeckMode === 'physical' ? '✨ FATE SCAN' : `✨ FATE CARDS (${matchedPlayer.fateCardsHand?.length || 0})`}</span>
+                      <span>{!fateCardsEnabled ? '✨ FATE: OFF' : (playDeckMode === 'physical' ? '✨ FATE SCAN' : `✨ FATE CARDS (${matchedPlayer.fateCardsHand?.length || 0})`)}</span>
                     </button>
                   </div>
                   {turnError && (
@@ -2364,10 +2483,23 @@ export default function CautionModePage() {
 
                       <button
                         className="caution-secondary-btn"
-                        onClick={() => setIsFateCardModalOpen(true)}
-                        style={{ borderColor: '#a855f7', color: '#d8b4fe' }}
+                        disabled={!fateCardsEnabled}
+                        onClick={() => {
+                          if (!fateCardsEnabled) return;
+                          setFateModalDoublesTriggered(false);
+                          setFateModalDoublesCard(null);
+                          setActivePendingFateId(null);
+                          setIsFateCardModalOpen(true);
+                        }}
+                        style={{
+                          borderColor: fateCardsEnabled ? '#a855f7' : 'rgba(148, 163, 184, 0.35)',
+                          color: fateCardsEnabled ? '#d8b4fe' : '#94a3b8',
+                          opacity: fateCardsEnabled ? 1 : 0.55,
+                          cursor: fateCardsEnabled ? 'pointer' : 'not-allowed'
+                        }}
+                        title={fateCardsEnabled ? 'Open Fate Cards' : 'Fate Cards are turned OFF for this match'}
                       >
-                        <span>✨ FATE ({matchedPlayer?.fateCardsHand?.length || 0})</span>
+                        <span>{!fateCardsEnabled ? '✨ FATE: OFF' : (playDeckMode === 'physical' ? '✨ FATE SCAN' : `✨ FATE (${matchedPlayer?.fateCardsHand?.length || 0})`)}</span>
                       </button>
                     </div>
 
@@ -2614,7 +2746,9 @@ export default function CautionModePage() {
               <span style={{ fontSize: '0.84rem', fontWeight: '900', color: isMyTurn ? '#39ff14' : '#00f0ff', letterSpacing: '0.6px' }}>
                 {playDeckMode === 'physical'
                   ? '📷 PHYSICAL CARDS MODE · DIGITAL HAND HIDDEN'
-                  : `🃏 YOUR ACTION & FATE CARDS (${matchedPlayer.actionCardsHand?.length || 0} Action · ${matchedPlayer.fateCardsHand?.length || 0} Fate)`}
+                  : (fateCardsEnabled
+                      ? `🃏 YOUR ACTION & FATE CARDS (${matchedPlayer.actionCardsHand?.length || 0} Action · ${matchedPlayer.fateCardsHand?.length || 0} Fate)`
+                      : `🃏 YOUR ACTION CARDS (${matchedPlayer.actionCardsHand?.length || 0} Action · Fate: OFF)`)}
               </span>
               <span style={{ fontSize: '0.75rem', color: hasUsedSessionActionCard ? '#ff8fa3' : '#94a3b8', fontWeight: hasUsedSessionActionCard ? '800' : 'normal' }}>
                 {hasUsedSessionActionCard
@@ -2669,8 +2803,13 @@ export default function CautionModePage() {
                   <Camera size={16} /> SCAN / ENTER ACTION CARD
                 </button>
                 <button
+                  disabled={!fateCardsEnabled}
                   onClick={() => {
+                    if (!fateCardsEnabled) return;
                     soundFX?.playMenuSelect?.();
+                    setFateModalDoublesTriggered(false);
+                    setFateModalDoublesCard(null);
+                    setActivePendingFateId(null);
                     setIsFateCardModalOpen(true);
                   }}
                   style={{
@@ -2751,11 +2890,14 @@ export default function CautionModePage() {
                 );
               })}
 
-              {(matchedPlayer.fateCardsHand || []).map((fCard, idx) => (
+              {fateCardsEnabled && (matchedPlayer.fateCardsHand || []).map((fCard, idx) => (
                 <button
                   key={fCard.instanceId || `fate_${idx}`}
                   onClick={() => {
                     soundFX?.playMenuSelect?.();
+                    setFateModalDoublesTriggered(false);
+                    setFateModalDoublesCard(null);
+                    setActivePendingFateId(null);
                     setIsFateCardModalOpen(true);
                   }}
                   style={{
@@ -3102,9 +3244,21 @@ export default function CautionModePage() {
           isOpen={isFateCardModalOpen}
           playMode={playDeckMode}
           initialPanel={playDeckMode === 'physical' ? 'scan' : 'hand'}
+          doublesTriggered={fateModalDoublesTriggered}
+          justDrawnCard={fateModalDoublesCard}
           onClose={() => {
+            const closingPendingId = activePendingFateId;
             setIsFateCardModalOpen(false);
             setFateCardJustDrawn(false);
+            setFateModalDoublesTriggered(false);
+            setFateModalDoublesCard(null);
+            setActivePendingFateId(null);
+            if (closingPendingId && roomGameState) {
+              commitRoomStateUpdate({
+                ...roomGameState,
+                pendingFateCards: (roomGameState.pendingFateCards || []).filter(e => e && e.id !== closingPendingId)
+              });
+            }
           }}
           fateCards={matchedPlayer?.fateCardsHand || []}
           allPlayers={roomPlayers}
@@ -3114,7 +3268,7 @@ export default function CautionModePage() {
             setFateCardJustDrawn(false);
             return handleCautionPlayFateCard(...args);
           }}
-          onDrawFateCard={handleCautionDrawFateCard}
+          onDrawFateCard={fateCardsEnabled ? handleCautionDrawFateCard : null}
         />
       )}
 

@@ -1370,14 +1370,22 @@ export default function KontrolaArena() {
           const defenderPlayerId = event.payload?.defenderPlayerId || targetId;
 
           // Reconstruct character objects from payload or current gameState with deep fallback
+          const findCharByIdOrName = (charsMap, rawId, fallbackName) => {
+            const vals = Object.values(charsMap || {});
+            return vals.find(c => c.playerId === rawId)
+              || vals.find(c => c.id === rawId)
+              || vals.find(c => c.characterId === rawId)
+              || (fallbackName ? vals.find(c => c.name === fallbackName) : null)
+              || null;
+          };
           const attacker = event.payload?.attacker
             || gameStateRef.current?.characterStates?.[actorId]
             || gameStateRef.current?.characterStates?.[attackerPlayerId]
-            || Object.values(gameStateRef.current?.characterStates || {}).find(c => c.id === actorId || c.characterId === actorId || c.playerId === actorId || c.name === event.payload?.attackerPlayerName);
+            || findCharByIdOrName(gameStateRef.current?.characterStates, actorId, event.payload?.attackerPlayerName);
           const defender = event.payload?.defender
             || gameStateRef.current?.characterStates?.[targetId]
             || gameStateRef.current?.characterStates?.[defenderPlayerId]
-            || Object.values(gameStateRef.current?.characterStates || {}).find(c => c.id === targetId || c.characterId === targetId || c.playerId === targetId || c.name === event.payload?.defenderPlayerName);
+            || findCharByIdOrName(gameStateRef.current?.characterStates, targetId, event.payload?.defenderPlayerName);
 
           // Fallback: if character data is missing, use the payload character properties or names
           // IMPORTANT: These must NEVER be undefined
@@ -1891,21 +1899,25 @@ export default function KontrolaArena() {
         }
       }
 
-      // If only 1 player remains in an active match with no winner yet, declare them winner!
+      // If only 1 player remains (or only 1 living player remains with no Revive held) in an active match, declare them winner!
+      const livingRemaining = remainingPlayers.filter(
+        (p) => !currentGS.characterStates?.[p]?.isDefeated && (currentGS.characterStates?.[p]?.hp ?? 0) > 0
+      );
+      const anyLivingHasRevive = remainingPlayers.some((p) =>
+        (currentGS.hands?.[p] || []).some(c => (getSafeCardName(c) || c?.name || c?.title || c?.id || '').toUpperCase().includes('REVIVE'))
+      );
       let defaultWinner = null;
-      if (!currentGS.winner && currentGS.status === 'active' && remainingPlayers.length === 1) {
-        defaultWinner = currentGS.characterStates?.[remainingPlayers[0]] || {
-          name: currentGS.playerNames?.[remainingPlayers[0]] || 'Last Standing Player'
-        };
-        defaultWinner.playerId = remainingPlayers[0];
+      if (!currentGS.winner && currentGS.status === 'active' && (remainingPlayers.length === 1 || (livingRemaining.length === 1 && !anyLivingHasRevive))) {
+        const winnerId = livingRemaining[0] || remainingPlayers[0];
+        const baseWinnerChar = currentGS.characterStates?.[winnerId];
+        defaultWinner = baseWinnerChar
+          ? { ...baseWinnerChar, playerId: winnerId }
+          : { name: currentGS.playerNames?.[winnerId] || 'Last Standing Player', playerId: winnerId };
       }
 
       // Check if it was the leaver's active turn, advance turn if so
       let nextTurn = currentGS.turn;
       if (currentGS.turn === leftPlayerId && remainingPlayers.length > 0) {
-        const livingRemaining = remainingPlayers.filter(
-          (p) => !currentGS.characterStates?.[p]?.isDefeated
-        );
         nextTurn = livingRemaining[0] || remainingPlayers[0];
       }
 
@@ -2357,7 +2369,9 @@ export default function KontrolaArena() {
       if (payload.actionType === 'EXECUTE_REVIVE') {
         const { victimId } = payload;
         const victimChar = currentState.characterStates?.[victimId]
-          || Object.values(currentState.characterStates || {}).find(c => c.id === victimId || c.playerId === victimId || c.name === victimId);
+          || Object.values(currentState.characterStates || {}).find(c => c.playerId === victimId)
+          || Object.values(currentState.characterStates || {}).find(c => c.id === victimId)
+          || Object.values(currentState.characterStates || {}).find(c => c.name === victimId);
         if (!victimChar) return currentState;
 
         const effectiveVictimId = victimChar.playerId || Object.keys(currentState.characterStates || {}).find(k => currentState.characterStates[k] === victimChar) || victimId;
@@ -2528,7 +2542,9 @@ export default function KontrolaArena() {
       if (payload.actionType === 'DECLINE_REVIVE') {
         const victimId = payload.victimId;
         const victimChar = currentState.characterStates?.[victimId]
-          || Object.values(currentState.characterStates || {}).find(c => c.id === victimId || c.playerId === victimId || c.name === victimId);
+          || Object.values(currentState.characterStates || {}).find(c => c.playerId === victimId)
+          || Object.values(currentState.characterStates || {}).find(c => c.id === victimId)
+          || Object.values(currentState.characterStates || {}).find(c => c.name === victimId);
         const effectiveVictimId = victimChar?.playerId || Object.keys(currentState.characterStates || {}).find(k => currentState.characterStates[k] === victimChar) || victimId;
         const livingPlayers = (currentState.players || []).filter(pId => {
           const char = currentState.characterStates?.[pId];
@@ -3501,15 +3517,21 @@ export default function KontrolaArena() {
               }
             }
             break;
-          case 15:
+          case 15: {
+            const summary = [];
             (nextState.players || []).forEach(pId => {
               const pChar = nextState.characterStates?.[pId];
-              if (pChar && (pChar.hp || 0) > 0) {
-                pChar.hp = Math.max(1, pChar.hp - 20);
+              if (pChar && !pChar.isDefeated && (pChar.hp || 0) > 0) {
+                const nextHp = Math.max(1, pChar.hp - 20);
+                nextState.characterStates[pId] = { ...pChar, hp: nextHp };
+                summary.push(`${pChar.name || pId}: ${pChar.hp}→${nextHp} HP`);
               }
             });
-            effectLog += ` Global Disaster: Every character suffered -20 HP!`;
+            effectLog += summary.length > 0
+              ? ` Global Disaster: Every active character suffered -20 HP! (${summary.join(', ')})`
+              : ` Global Disaster: Every active character suffered -20 HP!`;
             break;
+          }
           case 16:
             if (actorChar && rollData?.outcome?.includes('JACKPOT')) {
               actorChar.energyTokens = (actorChar.energyTokens || 0) + 3;
@@ -3602,7 +3624,9 @@ export default function KontrolaArena() {
               (nextState.players || []).forEach(pId => {
                 if (pId !== actorId) {
                   const pChar = nextState.characterStates?.[pId];
-                  if (pChar) pChar.hp = (pChar.hp || 0) + 20;
+                  if (pChar && !pChar.isDefeated) {
+                    nextState.characterStates[pId] = { ...pChar, hp: (pChar.hp || 0) + 20 };
+                  }
                 }
               });
               effectLog += ` ${actorName} sacrificed -20 HP; all opponents received +20 HP!`;
@@ -3625,18 +3649,23 @@ export default function KontrolaArena() {
 
       const { actorId, actionCard, attackSelectionName, targetId } = payload;
       
+      const charKeys = Object.keys(state.characterStates || {});
+      const findCharKeyById = (rawId) => {
+        if (!rawId) return null;
+        return charKeys.find(k => k === rawId)
+          || charKeys.find(k => state.characterStates[k]?.playerId === rawId)
+          || charKeys.find(k => state.characterStates[k]?.id === rawId)
+          || charKeys.find(k => state.characterStates[k]?.characterId === rawId)
+          || charKeys.find(k => state.characterStates[k]?.name === rawId)
+          || null;
+      };
       const effectiveActorId = actorId || state.turn || state.players?.[0];
-      const attackerKey = Object.keys(state.characterStates || {}).find(k => 
-        k === effectiveActorId || 
-        state.characterStates[k]?.id === effectiveActorId ||
-        state.characterStates[k]?.characterId === effectiveActorId ||
-        state.characterStates[k]?.playerId === effectiveActorId ||
-        state.characterStates[k]?.name === effectiveActorId
-      ) || (state.players?.includes(effectiveActorId) ? effectiveActorId : state.turn || state.players?.[0]);
+      const attackerKey = findCharKeyById(effectiveActorId)
+        || (state.players?.includes(effectiveActorId) ? effectiveActorId : state.turn || state.players?.[0]);
 
       const attackerChar = state.characterStates?.[attackerKey] ||
         state.characterStates?.[effectiveActorId] ||
-        Object.values(state.characterStates || {}).find(c => c.id === effectiveActorId || c.characterId === effectiveActorId || c.playerId === effectiveActorId);
+        Object.values(state.characterStates || {}).find(c => c.playerId === effectiveActorId || c.id === effectiveActorId || c.characterId === effectiveActorId);
 
       if (!attackerChar) return state;
 
@@ -3645,19 +3674,13 @@ export default function KontrolaArena() {
         if (state.players?.length === 2) {
           effectiveTargetId = state.players.find(p => p !== attackerKey && p !== effectiveActorId);
         } else {
-          effectiveTargetId = Object.keys(state.characterStates || {}).find(p => p !== attackerKey && p !== effectiveActorId);
+          effectiveTargetId = charKeys.find(p => p !== attackerKey && p !== effectiveActorId);
         }
       }
 
       let defenderKey = null;
       if (effectiveTargetId && effectiveTargetId !== 'ALL') {
-        defenderKey = Object.keys(state.characterStates || {}).find(k => 
-          k === effectiveTargetId || 
-          state.characterStates[k]?.id === effectiveTargetId ||
-          state.characterStates[k]?.characterId === effectiveTargetId ||
-          state.characterStates[k]?.playerId === effectiveTargetId ||
-          state.characterStates[k]?.name === effectiveTargetId
-        ) || null;
+        defenderKey = findCharKeyById(effectiveTargetId);
 
         if (!defenderKey && state.players?.length === 2) {
           defenderKey = state.players.find(p => p !== attackerKey && p !== effectiveActorId);
@@ -3667,7 +3690,9 @@ export default function KontrolaArena() {
       let defenderChar = (effectiveTargetId && effectiveTargetId !== 'ALL')
         ? (state.characterStates?.[defenderKey] ||
            state.characterStates?.[effectiveTargetId] ||
-           Object.values(state.characterStates || {}).find(c => c.id === effectiveTargetId || c.characterId === effectiveTargetId || c.playerId === effectiveTargetId || c.name === effectiveTargetId))
+           Object.values(state.characterStates || {}).find(c => c.playerId === effectiveTargetId) ||
+           Object.values(state.characterStates || {}).find(c => c.id === effectiveTargetId || c.characterId === effectiveTargetId) ||
+           Object.values(state.characterStates || {}).find(c => c.name === effectiveTargetId))
         : null;
 
       if (!defenderChar && effectiveTargetId !== 'ALL' && state.players?.length === 2) {
@@ -10147,11 +10172,15 @@ export default function KontrolaArena() {
                 ...activeCombat,
                 attacker: gameState?.characterStates?.[activeCombat.actorId]
                   || gameState?.characterStates?.[activeCombat.attackerPlayerId]
-                  || Object.values(gameState?.characterStates || {}).find(c => c.id === activeCombat.actorId || c.characterId === activeCombat.actorId || c.playerId === activeCombat.actorId || c.name === activeCombat.attackerPlayerName)
+                  || Object.values(gameState?.characterStates || {}).find(c => c.playerId === activeCombat.actorId)
+                  || Object.values(gameState?.characterStates || {}).find(c => c.id === activeCombat.actorId || c.characterId === activeCombat.actorId)
+                  || Object.values(gameState?.characterStates || {}).find(c => c.name === activeCombat.attackerPlayerName)
                   || activeCombat.attacker,
                 defender: (activeCombat.targetId && activeCombat.targetId !== 'ALL' ? gameState?.characterStates?.[activeCombat.targetId] : null)
                   || gameState?.characterStates?.[activeCombat.defenderPlayerId]
-                  || Object.values(gameState?.characterStates || {}).find(c => c.id === activeCombat.targetId || c.characterId === activeCombat.targetId || c.playerId === activeCombat.targetId || c.name === activeCombat.defenderPlayerName)
+                  || Object.values(gameState?.characterStates || {}).find(c => c.playerId === activeCombat.targetId)
+                  || Object.values(gameState?.characterStates || {}).find(c => c.id === activeCombat.targetId || c.characterId === activeCombat.targetId)
+                  || Object.values(gameState?.characterStates || {}).find(c => c.name === activeCombat.defenderPlayerName)
                   || activeCombat.defender
               }}
               precalculatedRolls={activeCombat.precalculatedRolls}

@@ -260,6 +260,7 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
     const updatedPlayers = matchedExisting
       ? existingPlayers.map(p => (String(p.id) === String(matchedExisting.id) ? { ...p, ...playerEntry } : p))
       : [...existingPlayers, playerEntry];
+    const resolvedPlayer = updatedPlayers.find(p => String(p.id) === String(playerEntry.id)) || playerEntry;
 
     const prevCautionIds = Array.isArray(gState.cautionPlayerIds) ? gState.cautionPlayerIds.map(String) : [];
     const nextCautionIds = Array.from(new Set([...prevCautionIds, String(playerEntry.id)]));
@@ -276,7 +277,7 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
       return { error: upd.error };
     }
 
-    return { gameState: updatedState, player: playerEntry };
+    return { gameState: updatedState, player: resolvedPlayer };
   } catch (err) {
     return { error: err.message };
   }

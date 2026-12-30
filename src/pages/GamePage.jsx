@@ -135,7 +135,7 @@ export default function GamePage() {
     }
   };
 
-  const handleStartGame = ({ players, direction, turnTimerDuration = 60, roomCode = null }) => {
+  const handleStartGame = ({ players, direction, turnTimerDuration = 60, roomCode = null, fateCardsEnabled = true, cardPlayMode = null }) => {
     // Record match usage for each participating character (players can play characters unlimited times)
     players.forEach(p => {
       characterLicenseService.recordMatchUse(currentUser?.id, p.characterId);
@@ -153,6 +153,10 @@ export default function GamePage() {
     initialState.turn = initialState.players[initialState.activePlayerIndex || 0]?.id || initialState.players[0]?.id;
     initialState.direction = direction;
     initialState.turnDuration = turnTimerDuration;
+    initialState.fateCardsEnabled = fateCardsEnabled !== false;
+    if (cardPlayMode === 'physical' || cardPlayMode === 'digital') {
+      initialState.cardPlayMode = cardPlayMode;
+    }
     initialState.status = 'active';
     initialState.isLocked = true;
     initialState.lastCaptainSyncAt = Date.now();
@@ -215,7 +219,12 @@ export default function GamePage() {
       startingCrystals: gameState.players.length === 2 ? 2 : 1
     }));
     setShowNewMatchModal(false);
-    handleStartGame({ players: rematchPlayers, direction: 'clockwise' });
+    handleStartGame({
+      players: rematchPlayers,
+      direction: gameState.direction || 'clockwise',
+      fateCardsEnabled: gameState.fateCardsEnabled !== false,
+      cardPlayMode: gameState.cardPlayMode || null
+    });
   };
 
   const handleDeclareWinner = () => {
@@ -236,7 +245,12 @@ export default function GamePage() {
       startingET: 5,
       startingCrystals: gameState.players.length === 2 ? 2 : 1
     }));
-    handleStartGame({ players: rematchPlayers, direction: 'clockwise' });
+    handleStartGame({
+      players: rematchPlayers,
+      direction: gameState.direction || 'clockwise',
+      fateCardsEnabled: gameState.fateCardsEnabled !== false,
+      cardPlayMode: gameState.cardPlayMode || null
+    });
   };
 
   const handleOpenRules = () => {

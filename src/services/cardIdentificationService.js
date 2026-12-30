@@ -38,16 +38,13 @@ function matchCardByOcrText(title = '', variant = '', effectText = '') {
   const normEffect = String(effectText || '').toUpperCase().replace(/\s+/g, ' ').trim();
   if (!normTitle) return { code: null, candidates: [] };
 
-  const attemptKeys = [];
+  // Run explicit title+variant matches first (e.g. "POISON X2", "HEAL H30", "ANTIDOTE FULL").
+  const combinedKeys = [];
   if (normVariant && !normTitle.includes(normVariant)) {
-    attemptKeys.push(normalizeOcrKey(`${normTitle} ${normVariant}`));
-    attemptKeys.push(normalizeOcrKey(`${normTitle} ${normVariant} CARD`));
+    combinedKeys.push(normalizeOcrKey(`${normTitle} ${normVariant}`));
+    combinedKeys.push(normalizeOcrKey(`${normTitle} ${normVariant} CARD`));
   }
-  attemptKeys.push(normTitle);
-  attemptKeys.push(normTitle.replace(/\s+CARD$/, '').trim());
-
-  const uniqueKeys = [...new Set(attemptKeys.filter(Boolean))];
-  for (const key of uniqueKeys) {
+  for (const key of [...new Set(combinedKeys.filter(Boolean))]) {
     const exactMatches = ALL_CANONICAL_CARDS.filter((c) => {
       const keys = [c.name, c.canonicalName, ...(c.aliases || [])].map(normalizeOcrKey);
       return keys.includes(key);
@@ -60,38 +57,70 @@ function matchCardByOcrText(title = '', variant = '', effectText = '') {
     }
   }
 
-  // Disambiguate cards that share identical artwork & base title using printed effect-box numbers
+  // Disambiguate cards that share identical artwork & base title (or collide with a Fate title like F-029 "POISON")
+  // BEFORE running bare-title exact match. Explicit variant takes precedence over effect text;
+  // higher tier is checked first so e.g. Poison X2 mentioning "-10 HP weakness penalty" never maps to X1.
   const baseTitle = normTitle.replace(/\s+CARD$/, '').trim();
+  const hasVarX1 = /\bX1\b/.test(normVariant);
+  const hasVarX2 = /\bX2\b/.test(normVariant);
+  const hasVarFull = /\bFULL\b/.test(normVariant);
   if (baseTitle === 'FIRE FLAME') {
-    if (/\bX1\b/.test(normVariant) || /-\s*10\s*HP/.test(normEffect)) return { code: 'A-012', candidates: [] };
-    if (/\bX2\b/.test(normVariant) || /-\s*20\s*HP/.test(normEffect)) return { code: 'A-033', candidates: [] };
+    if (hasVarX2 && !hasVarX1) return { code: 'A-033', candidates: [] };
+    if (hasVarX1 && !hasVarX2) return { code: 'A-012', candidates: [] };
+    if (/-\s*20\s*HP/.test(normEffect)) return { code: 'A-033', candidates: [] };
+    if (/-\s*10\s*HP/.test(normEffect)) return { code: 'A-012', candidates: [] };
     return { code: null, candidates: ['A-012', 'A-033'] };
   }
   if (baseTitle === 'POISON') {
-    if (/\bX1\b/.test(normVariant) || /-\s*10\s*HP/.test(normEffect)) return { code: 'A-017', candidates: [] };
-    if (/\bX2\b/.test(normVariant) || /-\s*20\s*HP/.test(normEffect)) return { code: 'A-018', candidates: [] };
-    return { code: null, candidates: ['A-017', 'A-018'] };
+    if (hasVarX2 && !hasVarX1) return { code: 'A-018', candidates: [] };
+    if (hasVarX1 && !hasVarX2) return { code: 'A-017', candidates: [] };
+    if (/-\s*20\s*HP/.test(normEffect)) return { code: 'A-018', candidates: [] };
+    if (/-\s*10\s*HP/.test(normEffect)) return { code: 'A-017', candidates: [] };
+    if (/RECEIVE\s+(?:ONE|1)\s+POISON\s+CARD/.test(normEffect)) return { code: 'F-029', candidates: [] };
+    return { code: null, candidates: ['A-017', 'A-018', 'F-029'] };
   }
   if (baseTitle === 'LIGHTNING') {
-    if (/\bX1\b/.test(normVariant) || /-\s*10\s*HP/.test(normEffect)) return { code: 'A-016', candidates: [] };
-    if (/\bX2\b/.test(normVariant) || /-\s*20\s*HP/.test(normEffect)) return { code: 'A-037', candidates: [] };
+    if (hasVarX2 && !hasVarX1) return { code: 'A-037', candidates: [] };
+    if (hasVarX1 && !hasVarX2) return { code: 'A-016', candidates: [] };
+    if (/-\s*20\s*HP/.test(normEffect)) return { code: 'A-037', candidates: [] };
+    if (/-\s*10\s*HP/.test(normEffect)) return { code: 'A-016', candidates: [] };
     return { code: null, candidates: ['A-016', 'A-037'] };
   }
   if (baseTitle === 'SLEEPY') {
-    if (/\bX1\b/.test(normVariant) || /\b1\s*TURN\b/.test(normEffect)) return { code: 'A-021', candidates: [] };
-    if (/\bX2\b/.test(normVariant) || /\b2\s*TURN\b/.test(normEffect)) return { code: 'A-042', candidates: [] };
+    if (hasVarX2 && !hasVarX1) return { code: 'A-042', candidates: [] };
+    if (hasVarX1 && !hasVarX2) return { code: 'A-021', candidates: [] };
+    if (/\b2\s*TURN\b|\bTWO\s*TURN\b/.test(normEffect)) return { code: 'A-042', candidates: [] };
+    if (/\b1\s*TURN\b|\bONE\s*TURN\b/.test(normEffect)) return { code: 'A-021', candidates: [] };
     return { code: null, candidates: ['A-021', 'A-042'] };
   }
   if (baseTitle === 'ANTIDOTE') {
-    if (/\bFULL\b/.test(normVariant) || /\bALL\s+POISON\b/.test(normEffect)) return { code: 'A-004', candidates: [] };
-    if (/\bX2\b/.test(normVariant) || /\b2\s+POISON\b/.test(normEffect)) return { code: 'A-003', candidates: [] };
-    if (/\bX1\b/.test(normVariant) || /\b1\s+POISON\b/.test(normEffect)) return { code: 'A-002', candidates: [] };
+    if (hasVarFull && !hasVarX1 && !hasVarX2) return { code: 'A-004', candidates: [] };
+    if (hasVarX2 && !hasVarX1 && !hasVarFull) return { code: 'A-003', candidates: [] };
+    if (hasVarX1 && !hasVarX2 && !hasVarFull) return { code: 'A-002', candidates: [] };
+    if (/\bALL\s+POISON\b/.test(normEffect)) return { code: 'A-004', candidates: [] };
+    if (/\b2\s+POISON\b/.test(normEffect)) return { code: 'A-003', candidates: [] };
+    if (/\b1\s+POISON\b/.test(normEffect)) return { code: 'A-002', candidates: [] };
     return { code: null, candidates: ['A-002', 'A-003', 'A-004'] };
   }
   if (baseTitle === 'ATTACK') {
-    if (/\bX1\b/.test(normVariant) || /\bONE\s+TURN\b|\b1\s+TURN\b/.test(normEffect)) return { code: 'A-005', candidates: [] };
-    if (/\bX2\b/.test(normVariant) || /\bTWO\s+TURN\b|\b2\s+TURN\b/.test(normEffect)) return { code: 'A-006', candidates: [] };
+    if (hasVarX2 && !hasVarX1) return { code: 'A-006', candidates: [] };
+    if (hasVarX1 && !hasVarX2) return { code: 'A-005', candidates: [] };
+    if (/\bTWO\s+TURN\b|\b2\s+TURN\b/.test(normEffect)) return { code: 'A-006', candidates: [] };
+    if (/\bONE\s+TURN\b|\b1\s+TURN\b/.test(normEffect)) return { code: 'A-005', candidates: [] };
     return { code: null, candidates: ['A-005', 'A-006'] };
+  }
+
+  for (const key of [...new Set([normTitle, baseTitle].filter(Boolean))]) {
+    const exactMatches = ALL_CANONICAL_CARDS.filter((c) => {
+      const keys = [c.name, c.canonicalName, ...(c.aliases || [])].map(normalizeOcrKey);
+      return keys.includes(key);
+    });
+    if (exactMatches.length === 1) {
+      return { code: exactMatches[0].code, candidates: [] };
+    }
+    if (exactMatches.length > 1) {
+      return { code: null, candidates: exactMatches.map((m) => m.code) };
+    }
   }
 
   return { code: null, candidates: [] };
@@ -132,7 +161,7 @@ export function identifyByCode(rawInput) {
 /**
  * Default Groq multimodal vision recognizer for physical card artwork / corner sticker code.
  */
-async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_MIN_CONFIDENCE } = {}) {
+async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_MIN_CONFIDENCE, zoomCropDataUrl = null } = {}) {
   const apiKey = import.meta?.env?.VITE_GROQ_API_KEY;
   if (!apiKey || apiKey === 'undefined') {
     return {
@@ -151,40 +180,36 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
   });
 
   const prompt = [
-    'You are identifying a Chu Yi TCG Action or Fate card from a live camera frame.',
-    'IMPORTANT: Most physical and digital Action Cards do NOT have a corner sticker code printed on them yet — read the BIG printed title, variant badge (like X1, X2, FULL, H10-H40, D5-D20, V10-V40), and the effect text carefully.',
-    'WARNING: Some pairs like FIRE FLAME X1 vs X2 share identical artwork and gold borders! Always read the exact variant (X1 vs X2) AND the exact HP/turn numbers in the effect box (e.g. "-10 HP" = X1, "-20 HP" = X2).',
-    'The card may be held physically OR shown on another mobile/tablet/computer screen.',
-    'Return ONLY a strict JSON object with keys:',
-    '- "printedCode": exact printed sticker code (like "A-012" or "F-001") if visible, otherwise null.',
-    '- "title": exact bold card title visible on the card (e.g. "FIRE FLAME"), or null if no card.',
-    '- "variant": exact multiplier/tier/variant text visible below or beside the title (e.g. "X1", "X2", "H30", "D5", "FULL", "V10"), or null.',
-    '- "effectText": short verbatim snippet of the effect box text (especially HP/turn/poison numbers), or null.',
-    '- "code": exact canonical code from the catalog below (e.g. "A-012" or "F-001"), or null if unreadable/no card visible.',
-    '- "confidence": number from 0 to 1.',
-    '- "candidates": array of up to 3 possible codes if genuinely ambiguous, otherwise [].',
-    '- "reason": short explanation of what text/visual matched.',
-    'If no card is clearly visible, set "code": null, "title": null, and "confidence": 0.',
-    '',
-    'OFFICIAL CATALOG:',
+    'Identify this Chu Yi TCG card (physical or on a screen). Most Action cards have NO corner code sticker yet; read the title, variant (X1/X2/FULL/H10-H40/D5-D20/V10-V40), and effect numbers (e.g. FIRE FLAME -10 HP=X1, -20 HP=X2).',
+    'Return ONLY JSON: {"printedCode":str|null,"title":str|null,"variant":str|null,"effectText":str|null,"code":str|null,"confidence":0..1,"candidates":[],"reason":str}.',
+    'If no card is clear, set code:null,title:null,confidence:0.',
+    'CATALOG:',
     catalog
   ].join('\n');
+
+  const userContent = [
+    { type: 'text', text: zoomCropDataUrl ? `${prompt}\nImage 1=full frame, Image 2=center zoom.` : prompt },
+    {
+      type: 'image_url',
+      image_url: { url: imageDataUrl }
+    }
+  ];
+  if (zoomCropDataUrl && typeof zoomCropDataUrl === 'string' && zoomCropDataUrl.startsWith('data:image/')) {
+    userContent.push({
+      type: 'image_url',
+      image_url: { url: zoomCropDataUrl }
+    });
+  }
 
   const requestPayload = {
     model,
     temperature: 0,
-    max_tokens: 900,
+    max_tokens: 320,
     response_format: { type: 'json_object' },
     messages: [
       {
         role: 'user',
-        content: [
-          { type: 'text', text: prompt },
-          {
-            type: 'image_url',
-            image_url: { url: imageDataUrl }
-          }
-        ]
+        content: userContent
       }
     ]
   };
@@ -217,6 +242,18 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
     const status = reqErr?.status || reqErr?.response?.status;
     const msg = reqErr?.error?.message || reqErr?.message || '';
     console.warn('[cardIdentificationService] Groq Vision API error:', status, msg);
+    if (status === 429) {
+      const waitMatch = String(msg).match(/try again in\s*([\d.]+)\s*(ms|s)/i);
+      const waitSec = waitMatch
+        ? Math.max(2, Math.ceil(Number(waitMatch[1]) / (waitMatch[2].toLowerCase() === 'ms' ? 1000 : 1)))
+        : 12;
+      return {
+        code: null,
+        confidence: 0,
+        retryAfterSeconds: waitSec,
+        error: `Scanner rate limit reached — please wait ${waitSec}s or enter the short card code manually.`
+      };
+    }
     return {
       code: null,
       confidence: 0,
@@ -285,6 +322,7 @@ export async function identifyByCameraFrame(imageDataUrl, options = {}) {
         card: null,
         source: 'camera',
         confidence: 0,
+        ...(raw.retryAfterSeconds ? { retryAfterSeconds: raw.retryAfterSeconds } : {}),
         error: raw.error
       };
     }

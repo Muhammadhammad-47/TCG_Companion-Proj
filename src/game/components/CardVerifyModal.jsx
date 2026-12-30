@@ -31,10 +31,13 @@ export function CardVerifyPanel({
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const canvasRef = useRef(null);
+  const cropCanvasRef = useRef(null);
   const mountedRef = useRef(true);
   const cameraReqRef = useRef(0);
   const scanReqRef = useRef(0);
   const autoScanFnRef = useRef(null);
+  const isScanningRef = useRef(false);
+  isScanningRef.current = isScanning;
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
 
@@ -64,12 +67,24 @@ export function CardVerifyPanel({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } }
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        }
       });
       if (!mountedRef.current || reqId !== cameraReqRef.current || activeTabRef.current !== 'camera') {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+      // Best-effort continuous autofocus on cameras that expose focusMode
+      try {
+        const [videoTrack] = stream.getVideoTracks();
+        const caps = videoTrack?.getCapabilities?.();
+        if (caps?.focusMode?.includes?.('continuous')) {
+          videoTrack.applyConstraints?.({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+        }
+      } catch {}
       streamRef.current = stream;
       setCameraActive(true);
     } catch (err) {
@@ -129,18 +144,32 @@ export function CardVerifyPanel({
     return () => stopCamera();
   }, [active, activeTab]);
 
-  // Continuous QR-style auto-scan while camera preview is live and no card is verified yet
+  // Budget-friendly chained auto-scan: pauses on verified card or API error (never hammers 429 limits)
   useEffect(() => {
-    if (!active || activeTab !== 'camera' || !cameraActive || !autoScan || result?.status === 'ok') {
+    if (!active || activeTab !== 'camera' || !cameraActive || !autoScan || result?.status === 'ok' || result?.status === 'error') {
       return;
     }
-    const intervalId = setInterval(() => {
-      if (!isScanning && videoRef.current && videoRef.current.readyState >= 2) {
-        autoScanFnRef.current?.(true);
-      }
-    }, 1800);
-    return () => clearInterval(intervalId);
-  }, [active, activeTab, cameraActive, autoScan, isScanning, result?.status]);
+    let cancelled = false;
+    let timerId = null;
+    const scheduleNext = (delayMs) => {
+      if (cancelled) return;
+      timerId = setTimeout(async () => {
+        if (cancelled) return;
+        const video = videoRef.current;
+        if (video && video.readyState >= 2 && (video.videoWidth || 0) > 0 && !isScanningRef.current) {
+          await autoScanFnRef.current?.(true);
+          if (!cancelled) scheduleNext(2200);
+        } else {
+          scheduleNext(350);
+        }
+      }, delayMs);
+    };
+    scheduleNext(500);
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
+  }, [active, activeTab, cameraActive, autoScan, result?.status]);
 
   if (!active) return null;
 
@@ -225,12 +254,15 @@ export function CardVerifyPanel({
         } catch {}
       }
 
+      const srcW = video.videoWidth || 640;
+      const srcH = video.videoHeight || 480;
       const canvas = canvasRef.current || document.createElement('canvas');
       canvasRef.current = canvas;
-      const maxDim = 1280;
-      const scale = Math.min(1, maxDim / Math.max(video.videoWidth || 640, video.videoHeight || 480));
-      canvas.width = Math.max(1, Math.round((video.videoWidth || 640) * scale));
-      canvas.height = Math.max(1, Math.round((video.videoHeight || 480) * scale));
+      // Keep frame compact (~800px max) to stay well under Groq's 7,000 ITPM vision rate limit
+      const maxDim = isAutoTrigger ? 768 : 960;
+      const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+      canvas.width = Math.max(1, Math.round(srcW * scale));
+      canvas.height = Math.max(1, Math.round(srcH * scale));
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         if (!isAutoTrigger && mountedRef.current && scanId === scanReqRef.current) {
@@ -244,18 +276,41 @@ export function CardVerifyPanel({
         return;
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+      const dataUrl = canvas.toDataURL('image/jpeg', isAutoTrigger ? 0.78 : 0.85);
+
+      // Only attach the zoomed center crop on manual CAPTURE clicks so auto-scan never blows the 7,000 ITPM limit
+      let zoomCropDataUrl = null;
+      if (!isAutoTrigger) {
+        try {
+          const cropW = Math.round(srcW * 0.58);
+          const cropH = Math.round(srcH * 0.72);
+          const cropX = Math.max(0, Math.round((srcW - cropW) / 2));
+          const cropY = Math.max(0, Math.round((srcH - cropH) / 2));
+          const cropScale = Math.min(1, 768 / Math.max(cropW, cropH));
+          const cropCanvas = cropCanvasRef.current || document.createElement('canvas');
+          cropCanvasRef.current = cropCanvas;
+          cropCanvas.width = Math.max(1, Math.round(cropW * cropScale));
+          cropCanvas.height = Math.max(1, Math.round(cropH * cropScale));
+          const cropCtx = cropCanvas.getContext('2d');
+          if (cropCtx) {
+            cropCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropCanvas.width, cropCanvas.height);
+            zoomCropDataUrl = cropCanvas.toDataURL('image/jpeg', 0.82);
+          }
+        } catch {}
+      }
 
       if (isAutoTrigger && mountedRef.current && scanId === scanReqRef.current) {
-        setScanStatusText('Auto-scanning card frame…');
+        setScanStatusText('Scanning card frame…');
       }
-      const identified = await cardIdentificationService.identifyByCameraFrame(dataUrl);
+      const identified = await cardIdentificationService.identifyByCameraFrame(dataUrl, {
+        ...(zoomCropDataUrl ? { zoomCropDataUrl } : {})
+      });
       if (!mountedRef.current || scanId !== scanReqRef.current || activeTabRef.current !== 'camera') {
         return;
       }
       // During background auto-scan, show concise status for unknown frames instead of failing silently
       if (isAutoTrigger && identified.status === 'unknown') {
-        setScanStatusText(identified.error || 'No card clearly recognized yet — hold flat, avoid glare, and fill the frame.');
+        setScanStatusText(identified.error || 'No card clearly recognized yet — hold flat, avoid glare, and center the card.');
         return;
       }
       setScanStatusText('');
@@ -460,11 +515,27 @@ export function CardVerifyPanel({
               {cameraActive ? (
                 <div style={{
                   position: 'absolute',
-                  inset: '14%',
-                  border: '2px dashed rgba(0, 240, 255, 0.75)',
+                  inset: '14% 21%',
+                  border: '2px dashed rgba(0, 240, 255, 0.8)',
                   borderRadius: '12px',
-                  pointerEvents: 'none'
-                }} />
+                  pointerEvents: 'none',
+                  display: 'flex',
+                  alignItems: 'flex-end',
+                  justifyContent: 'center',
+                  paddingBottom: '6px'
+                }}>
+                  <span style={{
+                    fontSize: '0.66rem',
+                    fontWeight: '800',
+                    color: '#e0f2fe',
+                    background: 'rgba(0, 0, 0, 0.6)',
+                    padding: '2px 7px',
+                    borderRadius: '999px',
+                    letterSpacing: '0.3px'
+                  }}>
+                    Center card here · auto-zooms for distance
+                  </span>
+                </div>
               ) : (
                 <div style={{ textAlign: 'center', padding: '16px', color: '#94a3b8', fontSize: '0.84rem' }}>
                   <CameraOff size={32} style={{ marginBottom: '8px' }} />

@@ -73,6 +73,10 @@ export default function BattleArena({
   const [playDeckMode, setPlayDeckMode] = usePlayDeckMode();
   const [actionModalInitialPanel, setActionModalInitialPanel] = useState(null);
   const [fateModalInitialPanel, setFateModalInitialPanel] = useState(null);
+  const [fateModalDoublesTriggered, setFateModalDoublesTriggered] = useState(false);
+  const [fateModalDoublesCard, setFateModalDoublesCard] = useState(null);
+  const [activePendingFateId, setActivePendingFateId] = useState(null);
+  const handledPendingFateIdsRef = useRef(new Set());
   const [showCardActionModal, setShowCardActionModal] = useState(false);
   const [showCardZoneModal, setShowCardZoneModal] = useState(false);
   const [showDiscardModal, setShowDiscardModal] = useState(false);
@@ -208,6 +212,50 @@ export default function BattleArena({
       (gameState?.cautionPlayerIds || []).includes(String(activePlayer?.id))
     )
   );
+  const fateCardsEnabled = gameState?.fateCardsEnabled !== false;
+
+  const isPlayerRemoteCaution = (p) => Boolean(
+    p && !p.isCaptain && (
+      p.isCautionMode ||
+      p.isRemote ||
+      (gameState?.cautionPlayerIds || []).includes(String(p.id))
+    )
+  );
+
+  // Open FateCardModal for local/Captain players whenever pendingFateCards arrives (local or remote Caution doubles)
+  useEffect(() => {
+    if (!fateCardsEnabled || isFateCardModalOpen) return;
+    const pendingList = gameState?.pendingFateCards;
+    if (!Array.isArray(pendingList) || pendingList.length === 0) return;
+    const now = Date.now();
+    const match = pendingList.find((entry) => {
+      if (!entry || !entry.id || handledPendingFateIdsRef.current.has(entry.id)) return false;
+      if (entry.createdAt && (now - entry.createdAt) > 600000) return false;
+      const target = (gameState?.players || []).find(p => String(p.id) === String(entry.playerId));
+      if (!target || isPlayerRemoteCaution(target)) return false;
+      if (entry.cardInstanceId) {
+        const stillInHand = (target.fateCardsHand || []).some(c => c.instanceId === entry.cardInstanceId);
+        if (!stillInHand && playDeckMode !== 'physical') return false;
+      }
+      return true;
+    });
+    if (!match) return;
+    const target = (gameState?.players || []).find(p => String(p.id) === String(match.playerId));
+    if (!target) return;
+    handledPendingFateIdsRef.current.add(match.id);
+    const hand = target.fateCardsHand || [];
+    const matchedCard = (match.cardInstanceId && hand.find(c => c.instanceId === match.cardInstanceId))
+      || (match.cardNumber != null ? [...hand].reverse().find(c => c.cardNumber === match.cardNumber) : null)
+      || hand[hand.length - 1]
+      || null;
+    console.log('[ScoreCalc][Fate Card] Opening FateCardModal for doubles roll:', target.name, match);
+    setActivePendingFateId(match.id);
+    setFateModalPlayerId(target.id);
+    setFateModalDoublesCard(matchedCard);
+    setFateModalDoublesTriggered(true);
+    setFateModalInitialPanel(null);
+    setIsFateCardModalOpen(true);
+  }, [gameState?.pendingFateCards, gameState?.players, gameState?.cautionPlayerIds, fateCardsEnabled, isFateCardModalOpen, playDeckMode]);
 
   // Auto-close Captain action modals if turn transitions to a Caution Mode player
   useEffect(() => {
@@ -1025,6 +1073,12 @@ export default function BattleArena({
       setTimeout(() => setTurnAnnouncement(null), 2500);
     }
 
+    // Pre-draw Fate Cards for doubles (when Fate Cards are enabled for this match)
+    const drawnAtkFate = (fateCardsEnabled && result?.atkDoubles) ? generateFateDeck()[0] : null;
+    const drawnDefFate = (fateCardsEnabled && result?.defDoubles) ? generateFateDeck()[0] : null;
+    let resolvedAtkPlayerId = attacker?.id ?? null;
+    let resolvedDefPlayerId = defender?.id ?? null;
+
     // Update player stats
     const updatedPlayers = players.map((p, idx) => {
       const pIdStr = p.id != null ? String(p.id) : `player_${idx + 1}`;
@@ -1105,7 +1159,7 @@ export default function BattleArena({
           }
         }
 
-        const drawnAtkFate = result?.atkDoubles ? generateFateDeck()[0] : null;
+        resolvedAtkPlayerId = p.id;
         return {
           ...p,
           hp: attackerHP,
@@ -1149,6 +1203,7 @@ export default function BattleArena({
           defRole = null;
         }
 
+        resolvedDefPlayerId = p.id;
         let nextPlayerObj = {
           ...p,
           hp: Math.max(0, nextRawHP - stolenHP),
@@ -1171,7 +1226,7 @@ export default function BattleArena({
           poisonCount: nextPoison,
           justPoisoned: targetPoisonChange > 0 ? true : p.justPoisoned,
           burnCount: nextBurn,
-          fateCardsHand: result?.defDoubles ? [...(p.fateCardsHand || []), generateFateDeck()[0]] : (p.fateCardsHand || []),
+          fateCardsHand: drawnDefFate ? [...(p.fateCardsHand || []), drawnDefFate] : (p.fateCardsHand || []),
           allianceId: defAllianceId,
           alliedWith: defAlliedWith,
           isStunned: hasSleep ? false : (result.appliesStun ? true : p.isStunned),
@@ -1443,11 +1498,36 @@ export default function BattleArena({
       });
     }
 
+    const newPendingFateCards = [];
+    const trigNow = Date.now();
+    if (fateCardsEnabled && result?.atkDoubles && resolvedAtkPlayerId != null) {
+      newPendingFateCards.push({
+        id: `fate_trig_${trigNow}_atk_${resolvedAtkPlayerId}`,
+        playerId: resolvedAtkPlayerId,
+        cardInstanceId: drawnAtkFate?.instanceId || null,
+        cardNumber: drawnAtkFate?.cardNumber || null,
+        createdAt: trigNow,
+        source: 'doubles'
+      });
+    }
+    if (fateCardsEnabled && result?.defDoubles && resolvedDefPlayerId != null) {
+      newPendingFateCards.push({
+        id: `fate_trig_${trigNow}_def_${resolvedDefPlayerId}`,
+        playerId: resolvedDefPlayerId,
+        cardInstanceId: drawnDefFate?.instanceId || null,
+        cardNumber: drawnDefFate?.cardNumber || null,
+        createdAt: trigNow,
+        source: 'doubles'
+      });
+    }
+
     setGameState(prev => {
+      const existingPending = (prev?.pendingFateCards || []).filter(e => e && (!e.createdAt || (trigNow - e.createdAt) < 600000));
       const baseNext = {
         ...(prev || gameState),
         players: finalPlayers,
         pendingCombat: null,
+        pendingFateCards: newPendingFateCards.length > 0 ? [...existingPending, ...newPendingFateCards] : existingPending,
         history: [...newLogs, ...(prev?.history || gameState.history || [])],
         lastActionLog: newLogs[0]
       };
@@ -1465,17 +1545,12 @@ export default function BattleArena({
       damage,
       atkDoubles: Boolean(result?.atkDoubles),
       defDoubles: Boolean(result?.defDoubles),
-      isMiss: Boolean(result?.isMiss)
+      isMiss: Boolean(result?.isMiss),
+      fateCardsEnabled
     });
 
-    if (result?.atkDoubles && !attacker?.isCautionMode) {
-      console.log('[ScoreCalc][Fate Card] Attacker rolled doubles — opening FateCardModal for', attacker?.name);
-      setFateModalPlayerId(attacker.id);
-      setIsFateCardModalOpen(true);
-    } else if (result?.defDoubles && !defender?.isCautionMode) {
-      console.log('[ScoreCalc][Fate Card] Defender rolled doubles — opening FateCardModal for', defender?.name);
-      setFateModalPlayerId(defender.id);
-      setIsFateCardModalOpen(true);
+    if (newPendingFateCards.length > 0) {
+      console.log('[ScoreCalc][Fate Card] Queued doubles Fate Card trigger(s):', newPendingFateCards);
     }
   };
 
@@ -1995,6 +2070,7 @@ export default function BattleArena({
   };
 
   const handleDrawFateCard = (playerId = activePlayer.id) => {
+    if (!fateCardsEnabled) return;
     pushStateSnapshot();
     const drawn = generateFateDeck()[0];
     if (!drawn) return;
@@ -2030,11 +2106,19 @@ export default function BattleArena({
       amount: `#${card.cardNumber}`
     };
     soundFX.playEnergy();
+    const playedPendingId = activePendingFateId;
     setIsFateCardModalOpen(false);
     setFateModalPlayerId(null);
+    setFateModalInitialPanel(null);
+    setFateModalDoublesTriggered(false);
+    setFateModalDoublesCard(null);
+    setActivePendingFateId(null);
     setGameState(prev => ({
       ...prev,
       players: nextPlayers,
+      pendingFateCards: playedPendingId
+        ? (prev?.pendingFateCards || []).filter(e => e && e.id !== playedPendingId)
+        : (prev?.pendingFateCards || []),
       history: [newLog, ...(prev?.history || gameState.history || [])],
       lastActionLog: newLog
     }));
@@ -2366,7 +2450,7 @@ export default function BattleArena({
       setIsExtinguishRolling(false);
       setExtinguishResult({ success: isDoubles, d1, d2, damage: isDoubles ? 0 : burnDmg });
 
-      const drawnFate = isDoubles ? generateFateDeck()[0] : null;
+      const drawnFate = (isDoubles && fateCardsEnabled) ? generateFateDeck()[0] : null;
       const updatedPlayers = players.map(p => {
         if (p.id === activePlayer.id) {
           if (isDoubles) {
@@ -2393,11 +2477,26 @@ export default function BattleArena({
         amount: isDoubles ? '0 HP' : `-${burnDmg} HP`
       };
 
-      setGameState({
-        ...gameState,
+      const trigNow = Date.now();
+      const extinguishPending = (isDoubles && fateCardsEnabled && activePlayer?.id != null)
+        ? [{
+            id: `fate_trig_${trigNow}_ext_${activePlayer.id}`,
+            playerId: activePlayer.id,
+            cardInstanceId: drawnFate?.instanceId || null,
+            cardNumber: drawnFate?.cardNumber || null,
+            createdAt: trigNow,
+            source: 'doubles'
+          }]
+        : [];
+
+      setGameState(prev => ({
+        ...(prev || gameState),
         players: updatedPlayers,
-        history: [newLog, ...(gameState.history || [])]
-      });
+        pendingFateCards: extinguishPending.length > 0
+          ? [...((prev?.pendingFateCards || []).filter(e => e && (!e.createdAt || (trigNow - e.createdAt) < 600000))), ...extinguishPending]
+          : (prev?.pendingFateCards || []),
+        history: [newLog, ...(prev?.history || gameState.history || [])]
+      }));
 
       setTimeout(() => {
         setHasAttemptedExtinguishThisTurn(true);
@@ -2775,15 +2874,24 @@ export default function BattleArena({
             <button
               className="btn-hud-undo"
               onClick={() => {
+                if (!fateCardsEnabled) return;
+                setFateModalDoublesTriggered(false);
+                setFateModalDoublesCard(null);
+                setActivePendingFateId(null);
                 setFateModalInitialPanel(playDeckMode === 'physical' ? 'scan' : 'hand');
                 setIsFateCardModalOpen(true);
               }}
-              disabled={isCautionPlayersTurn}
-              style={{ borderColor: '#a855f7', color: '#d8b4fe', opacity: isCautionPlayersTurn ? 0.45 : 1 }}
-              title="Open Chance / Fate Cards"
+              disabled={isCautionPlayersTurn || !fateCardsEnabled}
+              style={{
+                borderColor: fateCardsEnabled ? '#a855f7' : 'rgba(148, 163, 184, 0.45)',
+                color: fateCardsEnabled ? '#d8b4fe' : '#cbd5e1',
+                opacity: (isCautionPlayersTurn || !fateCardsEnabled) ? 0.6 : 1,
+                whiteSpace: 'nowrap'
+              }}
+              title={fateCardsEnabled ? 'Open Chance / Fate Cards' : 'Fate Cards are turned OFF for this match'}
             >
               <Sparkles size={15} />
-              <span>{playDeckMode === 'physical' ? 'FATE SCAN' : `FATE (${activePlayer?.fateCardsHand?.length || 0})`}</span>
+              <span>{!fateCardsEnabled ? 'FATE: OFF' : (playDeckMode === 'physical' ? 'FATE SCAN' : `FATE (${activePlayer?.fateCardsHand?.length || 0})`)}</span>
             </button>
 
             <button
@@ -3946,17 +4054,29 @@ export default function BattleArena({
               isOpen={isFateCardModalOpen}
               playMode={playDeckMode}
               initialPanel={fateModalInitialPanel}
+              doublesTriggered={fateModalDoublesTriggered}
+              justDrawnCard={fateModalDoublesCard}
               onClose={() => {
+                const closingPendingId = activePendingFateId;
                 setIsFateCardModalOpen(false);
                 setFateModalPlayerId(null);
                 setFateModalInitialPanel(null);
+                setFateModalDoublesTriggered(false);
+                setFateModalDoublesCard(null);
+                setActivePendingFateId(null);
+                if (closingPendingId) {
+                  setGameState(prev => (prev ? {
+                    ...prev,
+                    pendingFateCards: (prev.pendingFateCards || []).filter(e => e && e.id !== closingPendingId)
+                  } : prev));
+                }
               }}
               fateCards={fateTargetPlayer?.fateCardsHand || []}
               allPlayers={players}
               currentPlayerId={fateTargetPlayer?.id}
               isMyTurn={Boolean(fateModalPlayerId) || !isCautionPlayersTurn}
               onPlayFateCard={handlePlayFateCard}
-              onDrawFateCard={() => handleDrawFateCard(fateTargetPlayer?.id)}
+              onDrawFateCard={fateCardsEnabled ? () => handleDrawFateCard(fateTargetPlayer?.id) : null}
             />
           );
         })()}

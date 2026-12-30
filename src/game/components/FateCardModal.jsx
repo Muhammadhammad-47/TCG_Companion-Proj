@@ -13,17 +13,25 @@ export default function FateCardModal({
   isMyTurn = true,
   isMandatory = false,
   mandatoryCard = null,
+  doublesTriggered = false,
+  justDrawnCard = null,
   onPlayFateCard,
   onDrawFateCard,
   playMode = 'digital',
   initialPanel = null
 }) {
   const isPhysicalMode = playMode === 'physical' && !isMandatory;
+  const resolveInitialDoublesCard = () => {
+    if (justDrawnCard) {
+      return fateCards.find(c => c.instanceId === justDrawnCard.instanceId) || justDrawnCard;
+    }
+    return fateCards[fateCards.length - 1] || null;
+  };
   const [selectedCard, setSelectedCard] = useState(
-    isPhysicalMode ? null : (mandatoryCard || fateCards[0] || null)
+    isPhysicalMode ? null : (mandatoryCard || (doublesTriggered ? resolveInitialDoublesCard() : null) || fateCards[0] || null)
   );
   const [activePanel, setActivePanel] = useState(
-    isPhysicalMode ? 'scan' : (initialPanel === 'scan' && !isMandatory ? 'scan' : 'hand')
+    isPhysicalMode ? 'scan' : ((initialPanel === 'scan' && !isMandatory && !doublesTriggered) ? 'scan' : 'hand')
   );
   const [selectedTargetId, setSelectedTargetId] = useState(
     allPlayers.find(p => p.id !== currentPlayerId)?.id || ''
@@ -59,17 +67,23 @@ export default function FateCardModal({
     if (isPhysicalMode) {
       setActivePanel('scan');
       setSelectedCard((prev) => (prev?.isPhysicalVerified ? prev : null));
+    } else if (doublesTriggered) {
+      setActivePanel('hand');
+      const drawnMatch = justDrawnCard
+        ? (fateCards.find(c => c.instanceId === justDrawnCard.instanceId) || justDrawnCard)
+        : (fateCards[fateCards.length - 1] || null);
+      if (drawnMatch) setSelectedCard(drawnMatch);
     } else {
       setActivePanel(initialPanel === 'scan' ? 'scan' : 'hand');
     }
-  }, [isOpen, playMode, initialPanel, isMandatory, isPhysicalMode, mandatoryCard]);
+  }, [isOpen, playMode, initialPanel, isMandatory, isPhysicalMode, mandatoryCard, doublesTriggered, justDrawnCard?.instanceId]);
 
   if (!isOpen) return null;
 
   const opponents = allPlayers.filter(p => p.id !== currentPlayerId);
   const currentCard = (isMandatory && mandatoryCard && fateCards.find(c => c.instanceId === mandatoryCard.instanceId || c.cardNumber === mandatoryCard.cardNumber))
-    || (selectedCard && (selectedCard.isPhysicalVerified ? selectedCard : (isPhysicalMode ? null : fateCards.find(c => c.instanceId === selectedCard.instanceId))))
-    || (isPhysicalMode ? null : fateCards[fateCards.length - 1])
+    || (selectedCard && (selectedCard.isPhysicalVerified ? selectedCard : (isPhysicalMode ? null : (fateCards.find(c => c.instanceId === selectedCard.instanceId) || (doublesTriggered && justDrawnCard && selectedCard.instanceId === justDrawnCard.instanceId ? justDrawnCard : null)))))
+    || (isPhysicalMode ? null : (doublesTriggered && justDrawnCard ? (fateCards.find(c => c.instanceId === justDrawnCard.instanceId) || justDrawnCard) : fateCards[fateCards.length - 1]))
     || null;
   const effectiveTargetId = (selectedTargetId && opponents.some(o => o.id === selectedTargetId))
     ? selectedTargetId
@@ -319,6 +333,36 @@ export default function FateCardModal({
             )}
           </div>
         </div>
+
+        {doublesTriggered && (
+          <div
+            data-testid="fate-doubles-banner"
+            style={{
+              padding: '10px 18px',
+              background: isPhysicalMode
+                ? 'linear-gradient(90deg, rgba(57, 255, 20, 0.16), rgba(251, 200, 13, 0.14))'
+                : 'linear-gradient(90deg, rgba(168, 85, 247, 0.24), rgba(251, 200, 13, 0.16))',
+              borderBottom: isPhysicalMode
+                ? '1px solid rgba(57, 255, 20, 0.5)'
+                : '1px solid rgba(251, 200, 13, 0.55)',
+              color: '#fef08a',
+              fontSize: '0.84rem',
+              fontWeight: '800',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px'
+            }}
+          >
+            <Dices size={16} color="#FBC80D" />
+            <span>
+              {isPhysicalMode
+                ? 'DOUBLES ROLLED! Draw a physical Fate Card from your deck, then scan or enter its code below.'
+                : (currentCard && !currentCard.isPhysicalVerified
+                    ? `DOUBLES ROLLED! You drew Fate Card #${currentCard.cardNumber} (${currentCard.title}) — play it now or close to keep it in hand.`
+                    : 'DOUBLES ROLLED! You earned a Fate Card — play it now or close to keep it in hand.')}
+            </span>
+          </div>
+        )}
 
         {verifyNotice && (
           <div style={{
