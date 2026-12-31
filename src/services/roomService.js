@@ -254,7 +254,8 @@ export async function joinGameRoomAsCaution(roomCode, cautionPlayer) {
         : (Array.isArray(cautionPlayer.actionCardsHand) ? cautionPlayer.actionCardsHand : []),
       isCautionMode: true,
       isRemote: true,
-      isDigital: true
+      isDigital: true,
+      ...(isSetupRoom ? { cautionActionCardUsed: false, turnActionCompleted: false } : {})
     };
 
     const updatedPlayers = matchedExisting

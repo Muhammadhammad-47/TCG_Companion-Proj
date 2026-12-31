@@ -21,22 +21,83 @@ const DEFAULT_MIN_CONFIDENCE = 0.7;
 const normalizeOcrKey = (str = '') =>
   String(str || '')
     .toUpperCase()
-    .replace(/[-_]/g, ' ')
+    .replace(/[’‘`]/g, "'")
+    .replace(/[':]/g, '')
+    .replace(/[-_/]/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/\+\s*/g, '+')
     .replace(/\s*\+/g, '+')
     .trim();
 
 /**
+ * Deterministic Fate Card matcher based on printed card effect text.
+ * Essential because real Fate Card artwork displays the generic header "FATE CARDS / フェイトカード"
+ * and often omits the registry title (e.g. FATE CARD 6 only prints "You have been robbed. Two energy tokens have been stolen").
+ */
+function matchFateByEffectText(normEffect = '') {
+  if (!normEffect) return { code: null, candidates: [] };
+  const e = normEffect.replace(/[’‘`]/g, "'").replace(/\s+/g, ' ').trim();
+
+  if (/TWO\s+POISON\s+CARD|\b2\s+POISON\s+CARD/.test(e)) return { code: 'F-006', candidates: [] };
+  if (/ONE\s+POISON\s+CARD|\b1\s+POISON\s+CARD/.test(e)) return { code: 'F-029', candidates: [] };
+  if (/(?:THREE|3)\s+ENERGY\s+TOKEN|\b3\s*ET\b/.test(e) && /ROBBED|STOLEN/.test(e)) return { code: 'F-007', candidates: [] };
+  if (/(?:TWO|2)\s+ENERGY\s+TOKEN|\b2\s*ET\b/.test(e) && /ROBBED|STOLEN/.test(e)) return { code: 'F-030', candidates: [] };
+  if (/NO\s+WEAKNESS/.test(e)) return { code: 'F-001', candidates: [] };
+  if (/VITALITY\s+GAIN/.test(e)) return { code: 'F-002', candidates: [] };
+  if (/STEAL\s+THEIR\s+POWER|CHOOSE\s+ANY\s+OPPONENT.*POWER|REVERT\s+TO\s+YOUR\s+LEVEL/.test(e)) return { code: 'F-003', candidates: [] };
+  if (/TURN\s+(?:INTO|TO)\s+A\s+ZOMBIE/.test(e)) return { code: 'F-004', candidates: [] };
+  if (/RESIST\s+OR\s+FALL\s+UNDER\s+A\s+KONTROL/.test(e)) return { code: 'F-005', candidates: [] };
+  if (/INSTANT\s+DEATH|GAME\s+OVER\s+FOR\s+YOU|DIED\s+IN\s+THIS\s+ROUND/.test(e)) return { code: 'F-008', candidates: [] };
+  if (/RETREAT\s+SPEED/.test(e)) return { code: 'F-009', candidates: [] };
+  if (/ROLL\s+DOUBLES.*HEAL/.test(e)) return { code: 'F-011', candidates: [] };
+  if (/(?:CAN\s*NOT|CAN'?T)\s+USE\s+KONTROL/.test(e)) return { code: 'F-012', candidates: [] };
+  if (/(?:CAN\s*NOT|CAN'?T)\s+REPLENISH.*(?:2|TWO)\s+TURN/.test(e)) return { code: 'F-013', candidates: [] };
+  if (/(?:CAN\s*NOT|CAN'?T)\s+LEVEL\s+UP/.test(e)) return { code: 'F-014', candidates: [] };
+  if (/RANDOMLY\s+TAKE\s+(?:1|ONE)\s+ACTION\s+CARD|STEAL\s+YOUR\s+FATE/.test(e)) return { code: 'F-015', candidates: [] };
+  if (/DISCARD\s+ALL\s+CHARACTER\s+CARD|DECK\s+WIPEOUT/.test(e)) return { code: 'F-016', candidates: [] };
+  if (/SWAP\s+YOUR\s+CURRENT\s+HP|FATE\s+SWAP/.test(e)) return { code: 'F-017', candidates: [] };
+  if (/PHONE\s+GOES\s+OFF/.test(e)) return { code: 'F-018', candidates: [] };
+  if (/PULLS\s+YOU\s*-\s*20|ALL\s+OPPONENTS\s+RECEIVE\s*\+\s*20/.test(e)) return { code: 'F-019', candidates: [] };
+  if (/0\s+DAMAGE.*(?:2|TWO)\s+TURN|LOSE\s+50%\s+OF\s+YOUR\s+HP/.test(e)) return { code: 'F-020', candidates: [] };
+  if (/(?:CAN\s*NOT|CAN'?T)\s+USE\s+BLITZ/.test(e)) return { code: 'F-021', candidates: [] };
+  if (/ROLL\s+(?:3|THREE)\s+DICE.*(?:3|THREE)\s+ENERGY/.test(e)) return { code: 'F-023', candidates: [] };
+  if (/AUTOMATICALLY\s+WIN\s+THE\s+BATTLE|LUCKY\s+STRIKE/.test(e)) return { code: 'F-024', candidates: [] };
+  if (/EVERY\s+ACTIVE\s+CHARACTER.*-\s*20/.test(e)) return { code: 'F-025', candidates: [] };
+  if (/YOU\s+MUST\s+REROLL\s+YOUR\s+NEXT/.test(e)) return { code: 'F-026', candidates: [] };
+  if (/ROLL\s+(?:1|ONE)\s+DIE.*(?:1-2|20\s*HP)/.test(e)) return { code: 'F-027', candidates: [] };
+  if (/OPPONENT\s+MUST\s+REROLL/.test(e)) return { code: 'F-028', candidates: [] };
+  if (/HALF\s+OF\s+.*ACTION/.test(e)) {
+    if (/(?:CAN\s*NOT|CAN'?T)\s+REPLENISH/.test(e)) return { code: 'F-022', candidates: [] };
+    return { code: 'F-010', candidates: [] };
+  }
+  return { code: null, candidates: [] };
+}
+
+/**
  * Deterministic text match for real physical/screen Action & Fate cards that have no corner sticker yet
- * (e.g. "FIRE FLAME" + "X1" or "-10 HP if failed" -> A-012).
+ * (e.g. "FIRE FLAME" + "X1" or "-10 HP if failed" -> A-012; "ROBBED" + "2 energy tokens" -> F-030).
  * Only returns a card code when the text resolves unambiguously to ONE canonical card.
  */
-function matchCardByOcrText(title = '', variant = '', effectText = '') {
-  const normTitle = normalizeOcrKey(title);
+function matchCardByOcrText(title = '', variant = '', effectText = '', mode = 'all') {
+  const filterMode = String(mode || 'all').toLowerCase();
+  const catalog = ALL_CANONICAL_CARDS.filter((c) => {
+    if (filterMode === 'fate') return c.cardGroup === 'FATE';
+    if (filterMode === 'action') return c.cardGroup === 'ACTION';
+    return true;
+  });
+
+  const rawNormTitle = normalizeOcrKey(title);
+  const normTitle = rawNormTitle.replace(/^FATE\s+CARDS?\s+/, '').trim();
   const normVariant = normalizeOcrKey(variant);
-  const normEffect = String(effectText || '').toUpperCase().replace(/\s+/g, ' ').trim();
-  if (!normTitle) return { code: null, candidates: [] };
+  const normEffect = String(effectText || '').toUpperCase().replace(/[’‘`]/g, "'").replace(/\s+/g, ' ').trim();
+  const isGenericFateHeader = !normTitle || normTitle === 'FATE CARD' || normTitle === 'FATE CARDS';
+
+  if (isGenericFateHeader) {
+    if (filterMode !== 'action' && normEffect) {
+      return matchFateByEffectText(normEffect);
+    }
+    return { code: null, candidates: [] };
+  }
 
   // Run explicit title+variant matches first (e.g. "POISON X2", "HEAL H30", "ANTIDOTE FULL").
   const combinedKeys = [];
@@ -45,7 +106,7 @@ function matchCardByOcrText(title = '', variant = '', effectText = '') {
     combinedKeys.push(normalizeOcrKey(`${normTitle} ${normVariant} CARD`));
   }
   for (const key of [...new Set(combinedKeys.filter(Boolean))]) {
-    const exactMatches = ALL_CANONICAL_CARDS.filter((c) => {
+    const exactMatches = catalog.filter((c) => {
       const keys = [c.name, c.canonicalName, ...(c.aliases || [])].map(normalizeOcrKey);
       return keys.includes(key);
     });
@@ -60,40 +121,71 @@ function matchCardByOcrText(title = '', variant = '', effectText = '') {
   // Disambiguate cards that share identical artwork & base title (or collide with a Fate title like F-029 "POISON")
   // BEFORE running bare-title exact match. Explicit variant takes precedence over effect text;
   // higher tier is checked first so e.g. Poison X2 mentioning "-10 HP weakness penalty" never maps to X1.
-  const baseTitle = normTitle.replace(/\s+CARD$/, '').trim();
+  const baseTitle = normTitle.replace(/\s+FATE\s+CARD$/, '').replace(/\s+CARD$/, '').trim();
   const hasVarX1 = /\bX1\b/.test(normVariant);
   const hasVarX2 = /\bX2\b/.test(normVariant);
   const hasVarFull = /\bFULL\b/.test(normVariant);
-  if (baseTitle === 'FIRE FLAME') {
+
+  // Fate duplicate-title disambiguation: ROBBED (F-030 = 2 ET vs F-007 = 3 ET)
+  if (baseTitle === 'ROBBED' && filterMode !== 'action') {
+    if (/\b(?:3|THREE)\s+ENERGY\s+TOKEN/.test(normEffect) || /\b3\s*ET\b/.test(normVariant) || /\b3\s*ET\b/.test(normEffect)) {
+      return { code: 'F-007', candidates: [] };
+    }
+    if (/\b(?:2|TWO)\s+ENERGY\s+TOKEN/.test(normEffect) || /\b2\s*ET\b/.test(normVariant) || /\b2\s*ET\b/.test(normEffect)) {
+      return { code: 'F-030', candidates: [] };
+    }
+    return { code: null, candidates: ['F-007', 'F-030'] };
+  }
+
+  // Fate duplicate-title disambiguation: POISON (F-029 = 1 Poison card) vs POISONED (F-006 = 2 Poison cards)
+  if ((baseTitle === 'POISON' || baseTitle === 'POISONED') && filterMode === 'fate') {
+    if (/\b(?:TWO|2)\s+POISON\s+CARD/.test(normEffect) || baseTitle === 'POISONED') {
+      return { code: 'F-006', candidates: [] };
+    }
+    if (/\b(?:ONE|1)\s+POISON\s+CARD/.test(normEffect)) {
+      return { code: 'F-029', candidates: [] };
+    }
+    return { code: null, candidates: ['F-006', 'F-029'] };
+  }
+
+  // Explicit Fate Card 50/50 vs DECK WIPE vs DECK WIPEOUT
+  if (filterMode !== 'action') {
+    if (baseTitle === '50 50') return { code: 'F-010', candidates: [] };
+    if (baseTitle === 'DECK WIPEOUT') return { code: 'F-016', candidates: [] };
+    if (baseTitle === 'DECK WIPE') return { code: 'F-022', candidates: [] };
+  }
+
+  if (baseTitle === 'FIRE FLAME' && filterMode !== 'fate') {
     if (hasVarX2 && !hasVarX1) return { code: 'A-033', candidates: [] };
     if (hasVarX1 && !hasVarX2) return { code: 'A-012', candidates: [] };
     if (/-\s*20\s*HP/.test(normEffect)) return { code: 'A-033', candidates: [] };
     if (/-\s*10\s*HP/.test(normEffect)) return { code: 'A-012', candidates: [] };
     return { code: null, candidates: ['A-012', 'A-033'] };
   }
-  if (baseTitle === 'POISON') {
+  if (baseTitle === 'POISON' && filterMode !== 'fate') {
     if (hasVarX2 && !hasVarX1) return { code: 'A-018', candidates: [] };
     if (hasVarX1 && !hasVarX2) return { code: 'A-017', candidates: [] };
     if (/-\s*20\s*HP/.test(normEffect)) return { code: 'A-018', candidates: [] };
     if (/-\s*10\s*HP/.test(normEffect)) return { code: 'A-017', candidates: [] };
-    if (/RECEIVE\s+(?:ONE|1)\s+POISON\s+CARD/.test(normEffect)) return { code: 'F-029', candidates: [] };
-    return { code: null, candidates: ['A-017', 'A-018', 'F-029'] };
+    if (filterMode === 'all' && /RECEIVE\s+(?:TWO|2)\s+POISON\s+CARD/.test(normEffect)) return { code: 'F-006', candidates: [] };
+    if (filterMode === 'all' && /RECEIVE\s+(?:ONE|1)\s+POISON\s+CARD/.test(normEffect)) return { code: 'F-029', candidates: [] };
+    return { code: null, candidates: filterMode === 'action' ? ['A-017', 'A-018'] : ['A-017', 'A-018', 'F-029'] };
   }
-  if (baseTitle === 'LIGHTNING') {
+  if (baseTitle === 'LIGHTNING' && filterMode !== 'fate') {
     if (hasVarX2 && !hasVarX1) return { code: 'A-037', candidates: [] };
     if (hasVarX1 && !hasVarX2) return { code: 'A-016', candidates: [] };
     if (/-\s*20\s*HP/.test(normEffect)) return { code: 'A-037', candidates: [] };
     if (/-\s*10\s*HP/.test(normEffect)) return { code: 'A-016', candidates: [] };
     return { code: null, candidates: ['A-016', 'A-037'] };
   }
-  if (baseTitle === 'SLEEPY') {
+  if (baseTitle === 'SLEEPY' && filterMode !== 'fate') {
     if (hasVarX2 && !hasVarX1) return { code: 'A-042', candidates: [] };
     if (hasVarX1 && !hasVarX2) return { code: 'A-021', candidates: [] };
     if (/\b2\s*TURN\b|\bTWO\s*TURN\b/.test(normEffect)) return { code: 'A-042', candidates: [] };
     if (/\b1\s*TURN\b|\bONE\s*TURN\b/.test(normEffect)) return { code: 'A-021', candidates: [] };
     return { code: null, candidates: ['A-021', 'A-042'] };
   }
-  if (baseTitle === 'ANTIDOTE') {
+  if (baseTitle === 'ANTIDOTE' && filterMode !== 'fate') {
     if (hasVarFull && !hasVarX1 && !hasVarX2) return { code: 'A-004', candidates: [] };
     if (hasVarX2 && !hasVarX1 && !hasVarFull) return { code: 'A-003', candidates: [] };
     if (hasVarX1 && !hasVarX2 && !hasVarFull) return { code: 'A-002', candidates: [] };
@@ -102,7 +194,7 @@ function matchCardByOcrText(title = '', variant = '', effectText = '') {
     if (/\b1\s+POISON\b/.test(normEffect)) return { code: 'A-002', candidates: [] };
     return { code: null, candidates: ['A-002', 'A-003', 'A-004'] };
   }
-  if (baseTitle === 'ATTACK') {
+  if (baseTitle === 'ATTACK' && filterMode !== 'fate') {
     if (hasVarX2 && !hasVarX1) return { code: 'A-006', candidates: [] };
     if (hasVarX1 && !hasVarX2) return { code: 'A-005', candidates: [] };
     if (/\bTWO\s+TURN\b|\b2\s+TURN\b/.test(normEffect)) return { code: 'A-006', candidates: [] };
@@ -111,7 +203,7 @@ function matchCardByOcrText(title = '', variant = '', effectText = '') {
   }
 
   for (const key of [...new Set([normTitle, baseTitle].filter(Boolean))]) {
-    const exactMatches = ALL_CANONICAL_CARDS.filter((c) => {
+    const exactMatches = catalog.filter((c) => {
       const keys = [c.name, c.canonicalName, ...(c.aliases || [])].map(normalizeOcrKey);
       return keys.includes(key);
     });
@@ -121,6 +213,12 @@ function matchCardByOcrText(title = '', variant = '', effectText = '') {
     if (exactMatches.length > 1) {
       return { code: null, candidates: exactMatches.map((m) => m.code) };
     }
+  }
+
+  // Final fallback for Fate cards whose title text differed slightly from the CSV name
+  if (filterMode !== 'action' && normEffect) {
+    const byEffect = matchFateByEffectText(normEffect);
+    if (byEffect.code || byEffect.candidates.length > 0) return byEffect;
   }
 
   return { code: null, candidates: [] };
@@ -161,7 +259,7 @@ export function identifyByCode(rawInput) {
 /**
  * Default Groq multimodal vision recognizer for physical card artwork / corner sticker code.
  */
-async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_MIN_CONFIDENCE, zoomCropDataUrl = null } = {}) {
+async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_MIN_CONFIDENCE, zoomCropDataUrl = null, mode = 'all' } = {}) {
   const apiKey = import.meta?.env?.VITE_GROQ_API_KEY;
   if (!apiKey || apiKey === 'undefined') {
     return {
@@ -172,7 +270,7 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
   }
 
   const model = import.meta?.env?.VITE_GROQ_VISION_MODEL || DEFAULT_GROQ_VISION_MODEL;
-  const catalog = buildRecognitionCatalogText();
+  const catalog = buildRecognitionCatalogText(mode);
 
   const groq = new Groq({
     apiKey,
@@ -180,9 +278,9 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
   });
 
   const prompt = [
-    'Identify this Chu Yi TCG card (physical or on a screen). Most Action cards have NO corner code sticker yet; read the title, variant (X1/X2/FULL/H10-H40/D5-D20/V10-V40), and effect numbers (e.g. FIRE FLAME -10 HP=X1, -20 HP=X2).',
-    'Return ONLY JSON: {"printedCode":str|null,"title":str|null,"variant":str|null,"effectText":str|null,"code":str|null,"confidence":0..1,"candidates":[],"reason":str}.',
-    'If no card is clear, set code:null,title:null,confidence:0.',
+    `Identify this Chu Yi TCG ${mode === 'fate' ? 'FATE' : mode === 'action' ? 'ACTION' : 'Action/Fate'} card. Most lack corner stickers. Many Fate cards only print "FATE CARDS" with no title—always copy the full text box sentence into effectText.`,
+    'JSON only: {"printedCode":str|null,"title":str|null,"variant":str|null,"effectText":str|null,"code":str|null,"confidence":0..1,"candidates":[],"reason":str}.',
+    'No clear card => code:null,title:null,effectText:null,confidence:0.',
     'CATALOG:',
     catalog
   ].join('\n');
@@ -223,7 +321,7 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
   const timeoutId = setTimeout(() => {
     didTimeout = true;
     controller?.abort?.();
-  }, 15000);
+  }, 22000);
 
   let response;
   try {
@@ -243,15 +341,35 @@ async function recognizeWithGroqVision(imageDataUrl, { minConfidence = DEFAULT_M
     const msg = reqErr?.error?.message || reqErr?.message || '';
     console.warn('[cardIdentificationService] Groq Vision API error:', status, msg);
     if (status === 429) {
-      const waitMatch = String(msg).match(/try again in\s*([\d.]+)\s*(ms|s)/i);
-      const waitSec = waitMatch
-        ? Math.max(2, Math.ceil(Number(waitMatch[1]) / (waitMatch[2].toLowerCase() === 'ms' ? 1000 : 1)))
-        : 12;
+      const msgStr = String(msg);
+      const isDailyQuota = /tokens per day|\bTPD\b/i.test(msgStr);
+      // Parse Groq retry durations like "20m9.6s", "1h2m3s", "15.2s", or "882.8ms"
+      const tryAgainMatch = msgStr.match(/try again in\s*((?:\d+(?:\.\d+)?(?:h|ms|m|s)\s*)+)/i);
+      let waitSec = isDailyQuota ? 1200 : 15;
+      if (tryAgainMatch) {
+        const dur = tryAgainMatch[1];
+        const h = dur.match(/([\d.]+)\s*h/i);
+        const m = dur.match(/([\d.]+)\s*m(?!s)/i);
+        const s = dur.match(/([\d.]+)\s*s/i);
+        const ms = dur.match(/([\d.]+)\s*ms/i);
+        const total =
+          (h ? Number(h[1]) * 3600 : 0) +
+          (m ? Number(m[1]) * 60 : 0) +
+          (s ? Number(s[1]) : 0) +
+          (ms ? Number(ms[1]) / 1000 : 0);
+        if (total > 0) waitSec = Math.max(2, Math.ceil(total));
+      }
+      const waitLabel = waitSec >= 60
+        ? `${Math.ceil(waitSec / 60)} min`
+        : `${waitSec}s`;
       return {
         code: null,
         confidence: 0,
         retryAfterSeconds: waitSec,
-        error: `Scanner rate limit reached — please wait ${waitSec}s or enter the short card code manually.`
+        isDailyQuota,
+        error: isDailyQuota
+          ? `Daily AI camera scan quota reached (~${waitLabel} reset). Please use Short Code Entry instead.`
+          : `Scanner rate limit reached — please wait ${waitLabel} or enter the short card code manually.`
       };
     }
     return {
@@ -323,6 +441,7 @@ export async function identifyByCameraFrame(imageDataUrl, options = {}) {
         source: 'camera',
         confidence: 0,
         ...(raw.retryAfterSeconds ? { retryAfterSeconds: raw.retryAfterSeconds } : {}),
+        ...(raw.isDailyQuota ? { isDailyQuota: true } : {}),
         error: raw.error
       };
     }
@@ -339,10 +458,10 @@ export async function identifyByCameraFrame(imageDataUrl, options = {}) {
     let primaryCode = primaryResolved?.status === 'ok' ? primaryResolved.normalizedCode : null;
 
     // Deterministic OCR text fallback when the model read printed card title/variant/effect clearly
-    // (critical for physical/digital Action Cards without printed corner code stickers, e.g. FIRE FLAME X1 vs X2)
+    // (critical for physical/digital Action & Fate Cards without printed corner code stickers)
     let ocrMatchedCode = null;
     if (!primaryCode && (raw?.title || raw?.variant || raw?.effectText)) {
-      const ocrMatch = matchCardByOcrText(raw.title, raw.variant, raw.effectText);
+      const ocrMatch = matchCardByOcrText(raw.title, raw.variant, raw.effectText, options.mode || 'all');
       if (ocrMatch.code) {
         ocrMatchedCode = ocrMatch.code;
         primaryCode = ocrMatch.code;

@@ -18,7 +18,8 @@ export default function FateCardModal({
   onPlayFateCard,
   onDrawFateCard,
   playMode = 'digital',
-  initialPanel = null
+  initialPanel = null,
+  stagedPhysicalCard = null
 }) {
   const isPhysicalMode = playMode === 'physical' && !isMandatory;
   const resolveInitialDoublesCard = () => {
@@ -64,6 +65,11 @@ export default function FateCardModal({
       if (mandatoryCard) setSelectedCard(mandatoryCard);
       return;
     }
+    if (stagedPhysicalCard) {
+      setActivePanel(stagedPhysicalCard.isPhysicalVerified ? 'scan' : 'hand');
+      setSelectedCard(stagedPhysicalCard);
+      return;
+    }
     if (isPhysicalMode) {
       setActivePanel('scan');
       setSelectedCard((prev) => (prev?.isPhysicalVerified ? prev : null));
@@ -76,7 +82,7 @@ export default function FateCardModal({
     } else {
       setActivePanel(initialPanel === 'scan' ? 'scan' : 'hand');
     }
-  }, [isOpen, playMode, initialPanel, isMandatory, isPhysicalMode, mandatoryCard, doublesTriggered, justDrawnCard?.instanceId]);
+  }, [isOpen, playMode, initialPanel, isMandatory, isPhysicalMode, mandatoryCard, stagedPhysicalCard?.instanceId, doublesTriggered, justDrawnCard?.instanceId]);
 
   if (!isOpen) return null;
 

@@ -497,6 +497,7 @@ export default function KontrolaArena() {
   const [isReserveQRScannerOpen, setIsReserveQRScannerOpen] = useState(false);
   const [isCharacterQRScannerOpen, setIsCharacterQRScannerOpen] = useState(false);
   const [isFateCardModalOpen, setIsFateCardModalOpen] = useState(false);
+  const [stagedFateCard, setStagedFateCard] = useState(null);
   const [isActionVerifyOpen, setIsActionVerifyOpen] = useState(false);
   const [awaitingPhysicalCharPrompt, setAwaitingPhysicalCharPrompt] = useState(false);
   const [dismissedFateNoticeTs, setDismissedFateNoticeTs] = useState(null);
@@ -519,6 +520,8 @@ export default function KontrolaArena() {
     if (winner) {
       setPendingRevivePrompt(null);
       setActiveCombat(null);
+      setStagedFateCard(null);
+      setIsFateCardModalOpen(false);
     }
     if (winner && !hasTriggeredEndGameAdRef.current) {
       hasTriggeredEndGameAdRef.current = true;
@@ -1939,6 +1942,15 @@ export default function KontrolaArena() {
         }
       }
 
+      // Clear any mandatory Fate Card held or queued by the departing player so the match cannot soft-lock
+      const filteredFateQueue = (currentGS.pendingFateQueue || []).filter((e) => e && e.playerId !== leftPlayerId);
+      let nextPendingFateCard = currentGS.pendingFateCard || null;
+      let nextPendingFateQueue = filteredFateQueue;
+      if (nextPendingFateCard?.playerId === leftPlayerId) {
+        nextPendingFateCard = filteredFateQueue.length > 0 ? filteredFateQueue[0] : null;
+        nextPendingFateQueue = filteredFateQueue.length > 0 ? filteredFateQueue.slice(1) : [];
+      }
+
       const finalWinner = defaultWinner || currentGS.winner;
       const updatedState = {
         ...currentGS,
@@ -1947,6 +1959,8 @@ export default function KontrolaArena() {
         host: isLeaverHost ? remainingPlayers[0] : currentGS.host,
         players: remainingPlayers,
         turn: updatedTurn,
+        pendingFateCard: nextPendingFateCard,
+        pendingFateQueue: nextPendingFateQueue,
         logs: [
           `🚪 ${leaverName} has left the match.${isLeaverHost ? ` New host is ${currentGS.playerNames?.[remainingPlayers[0]] || 'Player'}.` : ''
           }`,
@@ -2384,7 +2398,7 @@ export default function KontrolaArena() {
           if (nextDeck.length === 0) {
             nextDeck = generateDeck(currentState.isPremium, currentState.players?.length || 2);
           }
-          if (nextDeck.length > 0) {
+          if (nextDeck.length > 0 && (victimChar?.cantReplenishTurns || 0) <= 0) {
             victimHand.push(nextDeck.shift());
           }
         }
@@ -2624,7 +2638,7 @@ export default function KontrolaArena() {
           if (nextDeck.length === 0) {
             nextDeck = generateDeck(currentState.isPremium, currentState.players?.length || 2);
           }
-          if (nextDeck.length > 0) {
+          if (nextDeck.length > 0 && (providerChar?.cantReplenishTurns || 0) <= 0) {
             providerHand.push(nextDeck.shift());
           }
         }
@@ -2826,7 +2840,7 @@ export default function KontrolaArena() {
         let deck = [...(currentState.deck || [])];
         if (rIdx !== -1) {
           pHand.splice(rIdx, 1);
-          if (deck.length > 0) {
+          if (deck.length > 0 && (char?.cantReplenishTurns || 0) <= 0) {
             pHand.push(deck.shift());
           }
         }
@@ -2942,8 +2956,9 @@ export default function KontrolaArena() {
           [discardedCard] = actorHand.splice(cIdx, 1);
         }
         let newDeck = [...(currentState.deck || [])];
+        const cantReplenish = (actorChar?.cantReplenishTurns || 0) > 0;
         let drawnCard = null;
-        if (newDeck.length > 0) {
+        if (newDeck.length > 0 && !cantReplenish) {
           drawnCard = newDeck.shift();
           actorHand.push(drawnCard);
         }
@@ -2954,7 +2969,9 @@ export default function KontrolaArena() {
         const step = (currentState.turnDirection === 'counter' || state?.turnDirection === 'counter') ? -1 : 1;
         const nextIdx = livingPlayers.length > 0 ? (safeIdx + step + livingPlayers.length) % livingPlayers.length : 0;
         let nextTurnPlayerId = livingPlayers[nextIdx] || livingPlayers[0];
-        const logMsg = `${actorChar?.name || 'Player'} discarded "${discardedCard?.name || cardName || 'card'}" and drew a new Action Card (only move for this turn).`;
+        const logMsg = cantReplenish
+          ? `${actorChar?.name || 'Player'} discarded "${discardedCard?.name || cardName || 'card'}" (draw blocked by CAN'T REPLENISH Fate Card!).`
+          : `${actorChar?.name || 'Player'} discarded "${discardedCard?.name || cardName || 'card'}" and drew a new Action Card (only move for this turn).`;
         const nextState = {
           ...currentState,
           turn: nextTurnPlayerId,
@@ -3269,7 +3286,7 @@ export default function KontrolaArena() {
           ...state,
           fateDeck: nextFateDeck,
           fateHands: nextFateHands,
-          ...(state.pendingFateCard && state.pendingFateCard.playerId !== actorId
+          ...(state.pendingFateCard
             ? { pendingFateQueue: [...(state.pendingFateQueue || []), pendingFateEntry] }
             : { pendingFateCard: pendingFateEntry }),
           logs: [
@@ -3293,13 +3310,24 @@ export default function KontrolaArena() {
           fateHands: { ...(state.fateHands || {}) }
         };
         const pHand = [...(nextState.fateHands[actorId] || [])];
-        const cardIndex = pHand.findIndex(c => c.instanceId === card.instanceId || c.cardNumber === card.cardNumber);
-        if (cardIndex === -1) {
-          return state;
+        const isPhysicalFate = Boolean(card?.isPhysicalVerified);
+        if (!isPhysicalFate) {
+          const cardIndex = pHand.findIndex(c => (c.instanceId && card.instanceId && c.instanceId === card.instanceId) || Number(c.cardNumber) === Number(card.cardNumber));
+          if (cardIndex === -1) {
+            return state;
+          }
+          pHand.splice(cardIndex, 1);
+          nextState.fateHands[actorId] = pHand;
         }
-        pHand.splice(cardIndex, 1);
-        nextState.fateHands[actorId] = pHand;
-        if (nextState.pendingFateCard?.playerId === actorId) {
+        const pendingMatchesPlayed = Boolean(
+          nextState.pendingFateCard?.playerId === actorId &&
+          !isPhysicalFate &&
+          (
+            (nextState.pendingFateCard?.card?.instanceId && card?.instanceId && nextState.pendingFateCard.card.instanceId === card.instanceId) ||
+            Number(nextState.pendingFateCard?.card?.cardNumber) === Number(card?.cardNumber)
+          )
+        );
+        if (pendingMatchesPlayed) {
           const queue = [...(nextState.pendingFateQueue || [])];
           nextState.pendingFateCard = queue.length > 0 ? queue.shift() : null;
           nextState.pendingFateQueue = queue;
@@ -3331,7 +3359,10 @@ export default function KontrolaArena() {
             if (targetId && nextState.hands?.[targetId]) {
               const half = Math.ceil(nextState.hands[targetId].length / 2);
               nextState.hands[targetId] = nextState.hands[targetId].slice(half);
-              effectLog += ` ${targetName} removed half their hand!`;
+              if (targetChar) {
+                targetChar.cantReplenishTurns = Math.max(targetChar.cantReplenishTurns || 0, 3);
+              }
+              effectLog += ` ${targetName} removed half their hand and cannot replenish Action Cards for 3 turns!`;
             }
             break;
           case 4: {
@@ -3517,6 +3548,24 @@ export default function KontrolaArena() {
               }
             }
             break;
+          case 12:
+            if (actorChar) {
+              actorChar.luckyStrike = true;
+              effectLog += ` 🍀 LUCKY STRIKE primed! ${actorName}'s next standard attack automatically wins the clash (excludes Super, Kontrol, and Blitz).`;
+            }
+            break;
+          case 13:
+            if (targetChar) {
+              targetChar.mustRerollAttack = true;
+              effectLog += ` 🎲 BAD LUCK applied to ${targetName}! They must reroll their next attack roll.`;
+            }
+            break;
+          case 14:
+            if (actorChar) {
+              actorChar.mustRerollNext = true;
+              effectLog += ` 🎲 YOUR LUCK applied to ${actorName}! Must reroll next attack or defense roll.`;
+            }
+            break;
           case 15: {
             const summary = [];
             (nextState.players || []).forEach(pId => {
@@ -3550,6 +3599,30 @@ export default function KontrolaArena() {
               effectLog += ` Stole 1 Action Card from ${targetName}'s hand!`;
             } else {
               effectLog += ` ${targetName} had no Action Cards to steal.`;
+            }
+            break;
+          case 20:
+            if (targetChar) {
+              targetChar.noBlitz = true;
+              effectLog += ` 🚫 NO BLITZ! ${targetName} is permanently banned from using Blitz Cards for the rest of the match.`;
+            }
+            break;
+          case 21:
+            if (targetChar) {
+              targetChar.noKontrol = true;
+              effectLog += ` 🚫 NO KONTROL! ${targetName} is permanently banned from using Kontrol Cards for the rest of the match.`;
+            }
+            break;
+          case 22:
+            if (targetChar) {
+              targetChar.cantLevelUpTurns = 4;
+              effectLog += ` 🚫 CAN'T LEVEL UP! ${targetName} cannot level up for 4 turns.`;
+            }
+            break;
+          case 23:
+            if (targetChar) {
+              targetChar.phonePenaltyActive = true;
+              effectLog += ` 📱 PHONE rule active on ${targetName}! Lose -10 HP every time their phone goes off.`;
             }
             break;
           case 24:
@@ -3630,6 +3703,51 @@ export default function KontrolaArena() {
                 }
               });
               effectLog += ` ${actorName} sacrificed -20 HP; all opponents received +20 HP!`;
+            }
+            break;
+          case 27:
+            if (targetChar) {
+              targetChar.cantReplenishTurns = Math.max(targetChar.cantReplenishTurns || 0, 2);
+              effectLog += ` 🚫 CAN'T REPLENISH! ${targetName} cannot replenish Action or Character Cards for 2 turns.`;
+            }
+            break;
+          case 28:
+            if (targetChar) {
+              targetChar.characterCardMoves = [];
+              targetChar.cantReplenishTurns = Math.max(targetChar.cantReplenishTurns || 0, 999);
+              effectLog += ` 💥 DECK WIPEOUT! ${targetName}'s Character Card deck was wiped and they cannot replenish Action Cards — must survive with cards in hand!`;
+            }
+            break;
+          case 29:
+            if (targetChar && actorChar) {
+              const actorPrevLevel = actorChar.level || 1;
+              const actorPrevMaxHp = actorChar.maxHp || 100;
+              const targetPrevLevel = targetChar.level || 1;
+              const targetPrevMaxHp = targetChar.maxHp || 100;
+              if (targetChar.powerStealPrevLevel == null) {
+                targetChar.powerStealPrevLevel = targetPrevLevel;
+                targetChar.powerStealPrevMaxHp = targetPrevMaxHp;
+              }
+              targetChar.powerStealTurns = 3;
+              actorChar.level = Math.max(actorPrevLevel, targetPrevLevel);
+              actorChar.maxHp = Math.max(actorPrevMaxHp, targetPrevMaxHp);
+              targetChar.level = Math.min(targetPrevLevel, actorPrevLevel);
+              targetChar.maxHp = Math.min(targetPrevMaxHp, actorPrevMaxHp);
+              targetChar.hp = Math.min(targetChar.hp || 0, targetChar.maxHp);
+              effectLog += ` ⚡ POWER STEAL! ${actorName} stole ${targetName}'s power (Level ${targetPrevLevel} → ${actorChar.level}). ${targetName} reverts to Level ${targetChar.level} for 3 turns!`;
+            }
+            break;
+          case 30:
+            if (targetChar) {
+              targetChar.cantHealTurns = 3;
+              effectLog += ` 🚫 CAN'T HEAL! ${targetName} must roll doubles to activate healing cards for 3 turns.`;
+            }
+            break;
+          case 31:
+            if (actorChar) {
+              actorChar.immortalTurns = 2;
+              actorChar.immortalPenaltyDue = false;
+              effectLog += ` 🛡️✨ IMMORTAL! ${actorName} takes 0 damage from all attacks for 2 turns. On turn 3, failing defense costs 50% HP!`;
             }
             break;
           default:
@@ -3998,7 +4116,7 @@ export default function KontrolaArena() {
           newHand.splice(playedIdx, 1);
           discarded = true;
         }
-        if (discarded && newDeck.length > 0) {
+        if (discarded && newDeck.length > 0 && (updatedStates?.[attackerKey]?.cantReplenishTurns || 0) <= 0) {
           newHand.push(newDeck.shift());
         }
         // Strict invariant: hand size must never exceed 10 cards at any time per client specification
@@ -4016,7 +4134,7 @@ export default function KontrolaArena() {
           defenderDiscarded = true;
         }
       }
-      if (defenderDiscarded && newDeck.length > 0) {
+      if (defenderDiscarded && newDeck.length > 0 && (updatedStates?.[defenderKey]?.cantReplenishTurns || 0) <= 0) {
         newDefenderHand.push(newDeck.shift());
       }
       while (newDefenderHand.length > 10) {
@@ -4141,7 +4259,8 @@ export default function KontrolaArena() {
 
         activeDefenders.forEach(pId => {
           const char = { ...state.characterStates?.[pId] };
-          char.hp = Math.max(0, char.hp - damagePerDefender);
+          const appliedDmg = (char.immortalTurns || 0) > 0 ? 0 : damagePerDefender;
+          char.hp = Math.max(0, char.hp - appliedDmg);
           if (char.hp <= 0 && !char.isDefeated) {
             char.isDefeated = true;
             newAttackerState.crystals = (newAttackerState.crystals || 1) + (char.crystals || 1);
@@ -4410,6 +4529,36 @@ export default function KontrolaArena() {
           incomingChar.blitzCooldown = Math.max(0, incomingChar.blitzCooldown - 1);
         }
 
+        // Fate Card turn-based debuff / buff timers
+        if (incomingChar && nextTurnPlayerId !== (attackerKey || actorId)) {
+          if ((incomingChar.cantReplenishTurns || 0) > 0 && incomingChar.cantReplenishTurns < 900) {
+            incomingChar.cantReplenishTurns = Math.max(0, incomingChar.cantReplenishTurns - 1);
+          }
+          if ((incomingChar.cantLevelUpTurns || 0) > 0) {
+            incomingChar.cantLevelUpTurns = Math.max(0, incomingChar.cantLevelUpTurns - 1);
+          }
+          if ((incomingChar.cantHealTurns || 0) > 0) {
+            incomingChar.cantHealTurns = Math.max(0, incomingChar.cantHealTurns - 1);
+          }
+          if ((incomingChar.powerStealTurns || 0) > 0) {
+            incomingChar.powerStealTurns = Math.max(0, incomingChar.powerStealTurns - 1);
+            if (incomingChar.powerStealTurns === 0 && incomingChar.powerStealPrevLevel != null) {
+              incomingChar.level = incomingChar.powerStealPrevLevel;
+              incomingChar.maxHp = incomingChar.powerStealPrevMaxHp || incomingChar.maxHp;
+              delete incomingChar.powerStealPrevLevel;
+              delete incomingChar.powerStealPrevMaxHp;
+              turnLogs.unshift(`⚡ [POWER STEAL EXPIRED] ${incomingChar.name} recovered their original Level ${incomingChar.level}!`);
+            }
+          }
+          if ((incomingChar.immortalTurns || 0) > 0) {
+            incomingChar.immortalTurns = Math.max(0, incomingChar.immortalTurns - 1);
+            if (incomingChar.immortalTurns === 0) {
+              incomingChar.immortalPenaltyDue = true;
+              turnLogs.unshift(`⚖️ [IMMORTAL TURN 3] ${incomingChar.name}'s immunity ended — failing defense this round costs 50% HP!`);
+            }
+          }
+        }
+
         // Mechanics of Exiles: Mercenary contract expiration (3 turns)
         if (!grantExtraTurn && updatedStates[actorId]?.relationshipType === 'MERCENARY') {
           const rem = Math.max(0, (updatedStates[actorId].mercenaryTurnsRemaining || 3) - 1);
@@ -4438,6 +4587,9 @@ export default function KontrolaArena() {
           if (incomingChar.sacredProtection) {
             incomingChar.vampireStealTurnsLeft -= 1;
             turnLogs.unshift(`✨ SHIELD SACRED PROTECTION negated Vampire curse drain for ${incomingChar.name}! (${incomingChar.vampireStealTurnsLeft} turn${incomingChar.vampireStealTurnsLeft === 1 ? '' : 's'} remaining)`);
+          } else if ((incomingChar.immortalTurns || 0) > 0) {
+            incomingChar.vampireStealTurnsLeft -= 1;
+            turnLogs.unshift(`🛡️✨ IMMORTAL negated Vampire curse HP drain for ${incomingChar.name}! (${incomingChar.vampireStealTurnsLeft} turn${incomingChar.vampireStealTurnsLeft === 1 ? '' : 's'} remaining)`);
           } else {
           const vampireDrain = Math.min(10, incomingChar.hp);
           const vampireETDrain = Math.min(1, incomingChar.energyTokens || 0);
@@ -4530,7 +4682,8 @@ export default function KontrolaArena() {
 
           activeDefenders.forEach(pId => {
             const prevHp = state.characterStates?.[pId]?.hp || 0;
-            const newHp = Math.max(0, prevHp - damagePerDefender);
+            const appliedDmg = (state.characterStates?.[pId]?.immortalTurns || 0) > 0 ? 0 : damagePerDefender;
+            const newHp = Math.max(0, prevHp - appliedDmg);
             totalTurnDmg += Math.max(0, prevHp - newHp);
           });
         }
@@ -5002,6 +5155,7 @@ export default function KontrolaArena() {
     if (isHostRef.current) enqueueHostAction(payload);
     else takeTurn(matchIdRef.current || matchId, { type: 'PLAYER_ACTION', payload });
     setIsFateCardModalOpen(false);
+    setStagedFateCard(null);
   };
 
   // Discard a selected card in your hand and pick a new one from Action Card deck as your ONLY turn move
@@ -8440,6 +8594,7 @@ export default function KontrolaArena() {
                     <button
                       onClick={() => {
                         soundFX?.playMenuSelect?.();
+                        setStagedFateCard(null);
                         setIsFateCardModalOpen(true);
                       }}
                       style={{
@@ -8741,13 +8896,15 @@ export default function KontrolaArena() {
                                     const isBlitzCooldown = (myCharacter?.blitzCooldown || 0) > 0;
                                     const isBlitzDepleted = (myCharacter?.blitzUsesLeft ?? 2) <= 0;
                                     const isBlitzLicenseLocked = isBlitzMove && !isSpecialEnabled;
-                                    const isBlitzLocked = isBlitzMove && (isBlitzLicenseLocked || !isBlitzHpEligible || !isBlitzEtEligible || isBlitzCooldown || isBlitzDepleted);
+                                    const isBlitzBanned = Boolean(myCharacter?.noBlitz);
+                                    const isBlitzLocked = isBlitzMove && (isBlitzBanned || isBlitzLicenseLocked || !isBlitzHpEligible || !isBlitzEtEligible || isBlitzCooldown || isBlitzDepleted);
 
                                     const isKontrolEtEligible = (myCharacter?.energyTokens || 0) >= 3;
                                     const isKontrolCooldown = (myCharacter?.kontrolCooldown || 0) > 0;
                                     const isKontrolDepleted = (myCharacter?.kontrolUsesLeft ?? 2) <= 0;
                                     const isKontrolLicenseLocked = isKontrolMove && !isSpecialEnabled;
-                                    const isKontrolLocked = isKontrolMove && (isKontrolLicenseLocked || !isKontrolEtEligible || isKontrolCooldown || isKontrolDepleted);
+                                    const isKontrolBanned = Boolean(myCharacter?.noKontrol);
+                                    const isKontrolLocked = isKontrolMove && (isKontrolBanned || isKontrolLicenseLocked || !isKontrolEtEligible || isKontrolCooldown || isKontrolDepleted);
 
                                     const isMoveLocked = isBlitzLocked || isKontrolLocked || (move.count <= 0);
                                     return (
@@ -8760,12 +8917,14 @@ export default function KontrolaArena() {
                                               if (isBlitzLicenseLocked || isKontrolLicenseLocked) {
                                                 showNotice('🔒 No Saigo Blitz and Kontrol require Premium Deck, digital purchase, or QR Code unlock!', 'warning');
                                               } else if (isBlitzLocked) {
-                                                if (isBlitzDepleted) showNotice('🔒 SAIGO NO BLITZ limit reached (Max 2/match)!', 'warning');
+                                                if (isBlitzBanned) showNotice('🚫 NO BLITZ Fate Card active! Permanently banned for this match.', 'warning');
+                                                else if (isBlitzDepleted) showNotice('🔒 SAIGO NO BLITZ limit reached (Max 2/match)!', 'warning');
                                                 else if (isBlitzCooldown) showNotice(`🔒 SAIGO NO BLITZ on cooldown (${myCharacter.blitzCooldown} turn(s) left)!`, 'warning');
                                                 else if (!isBlitzHpEligible) showNotice('🔒 SAIGO NO BLITZ requires HP ≤ 50!', 'warning');
                                                 else showNotice('🔒 SAIGO NO BLITZ requires 5 Energy Tokens!', 'warning');
                                               } else if (isKontrolLocked) {
-                                                if (isKontrolDepleted) showNotice('🔒 KONTROL limit reached (Max 2/match)!', 'warning');
+                                                if (isKontrolBanned) showNotice('🚫 NO KONTROL Fate Card active! Permanently banned for this match.', 'warning');
+                                                else if (isKontrolDepleted) showNotice('🔒 KONTROL limit reached (Max 2/match)!', 'warning');
                                                 else if (isKontrolCooldown) showNotice(`🔒 KONTROL on cooldown (${myCharacter.kontrolCooldown} turn(s) left)!`, 'warning');
                                                 else showNotice('🔒 KONTROL requires 3 Energy Tokens!', 'warning');
                                               } else {
@@ -8820,7 +8979,7 @@ export default function KontrolaArena() {
                                           </div>
                                           {isMoveLocked ? (
                                             <span style={{ color: '#FF4444', fontSize: '0.68rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                                              <Lock size={11} /> {(isBlitzLicenseLocked || isKontrolLicenseLocked) ? 'QR/PREM REQ' : isBlitzLocked ? (isBlitzDepleted ? 'MAX 2 USED' : isBlitzCooldown ? `CD ${myCharacter.blitzCooldown}T` : !isBlitzHpEligible ? 'HP ≤ 50' : 'NEED 5 ET') : isKontrolLocked ? (isKontrolDepleted ? 'MAX 2 USED' : isKontrolCooldown ? `CD ${myCharacter.kontrolCooldown}T` : 'NEED 3 ET') : 'DEPLETED'}
+                                              <Lock size={11} /> {(isBlitzLicenseLocked || isKontrolLicenseLocked) ? 'QR/PREM REQ' : isBlitzLocked ? (isBlitzBanned ? 'NO BLITZ' : isBlitzDepleted ? 'MAX 2 USED' : isBlitzCooldown ? `CD ${myCharacter.blitzCooldown}T` : !isBlitzHpEligible ? 'HP ≤ 50' : 'NEED 5 ET') : isKontrolLocked ? (isKontrolBanned ? 'NO KONTROL' : isKontrolDepleted ? 'MAX 2 USED' : isKontrolCooldown ? `CD ${myCharacter.kontrolCooldown}T` : 'NEED 3 ET') : 'DEPLETED'}
                                             </span>
                                           ) : (
                                             <span style={{ fontWeight: 'bold', fontSize: '0.85rem' }}>{atkData.isWild ? 'WILD' : `${atkData.ap} AP`}</span>
@@ -8958,8 +9117,8 @@ export default function KontrolaArena() {
                       const selMoveUpper = (selectedCharacterAttack || '').toUpperCase();
                       const isPurchasedOrScanned = Boolean(myCharacter?.isUnlocked || myCharacter?.purchased || (myCharacter?.characterCardMoves?.length > 10));
                       const isSpecialEnabled = Boolean(gameState?.isPremium || isPurchasedOrScanned);
-                      const isSelBlitzLocked = selMoveUpper.includes('BLITZ') && (!isSpecialEnabled || (myCharacter?.hp || 0) > 50 || (myCharacter?.energyTokens || 0) < 5 || (myCharacter?.blitzCooldown || 0) > 0 || (myCharacter?.blitzUsesLeft ?? 2) <= 0);
-                      const isSelKontrolLocked = selMoveUpper.includes('KONTROL') && (!isSpecialEnabled || (myCharacter?.energyTokens || 0) < 3 || (myCharacter?.kontrolCooldown || 0) > 0 || (myCharacter?.kontrolUsesLeft ?? 2) <= 0);
+                      const isSelBlitzLocked = selMoveUpper.includes('BLITZ') && (Boolean(myCharacter?.noBlitz) || !isSpecialEnabled || (myCharacter?.hp || 0) > 50 || (myCharacter?.energyTokens || 0) < 5 || (myCharacter?.blitzCooldown || 0) > 0 || (myCharacter?.blitzUsesLeft ?? 2) <= 0);
+                      const isSelKontrolLocked = selMoveUpper.includes('KONTROL') && (Boolean(myCharacter?.noKontrol) || !isSpecialEnabled || (myCharacter?.energyTokens || 0) < 3 || (myCharacter?.kontrolCooldown || 0) > 0 || (myCharacter?.kontrolUsesLeft ?? 2) <= 0);
                       const isSelMoveLocked = isSelBlitzLocked || isSelKontrolLocked;
 
                       const isCtaDisabled = !isMyTurn || !selectedActionCard || isCtaCardLocked || isSelMoveLocked || (
@@ -10171,7 +10330,6 @@ export default function KontrolaArena() {
               combatData={{
                 ...activeCombat,
                 attacker: gameState?.characterStates?.[activeCombat.actorId]
-                  || gameState?.characterStates?.[activeCombat.attackerPlayerId]
                   || Object.values(gameState?.characterStates || {}).find(c => c.playerId === activeCombat.actorId)
                   || Object.values(gameState?.characterStates || {}).find(c => c.id === activeCombat.actorId || c.characterId === activeCombat.actorId)
                   || Object.values(gameState?.characterStates || {}).find(c => c.name === activeCombat.attackerPlayerName)
@@ -10630,7 +10788,10 @@ export default function KontrolaArena() {
       {/* Fate Cards Hand & Activation Modal */}
       <FateCardModal
         isOpen={isFateCardModalOpen}
-        onClose={() => setIsFateCardModalOpen(false)}
+        onClose={() => {
+          setIsFateCardModalOpen(false);
+          setStagedFateCard(null);
+        }}
         fateCards={myFateCards}
         allPlayers={(gameState?.players || []).map(pId => ({
           id: pId,
@@ -10639,10 +10800,14 @@ export default function KontrolaArena() {
           hp: gameState?.characterStates?.[pId]?.hp ?? 100
         }))}
         currentPlayerId={playerId}
-        isMyTurn={isMyTurn}
+        isMyTurn={isMyTurn || Boolean(gameState?.pendingFateCard?.playerId === playerId)}
         isMandatory={Boolean(gameState?.pendingFateCard?.playerId === playerId)}
         mandatoryCard={gameState?.pendingFateCard?.card || null}
-        onPlayFateCard={handlePlayFateCard}
+        stagedPhysicalCard={stagedFateCard}
+        onPlayFateCard={(args) => {
+          setStagedFateCard(null);
+          handlePlayFateCard(args);
+        }}
         onDrawFateCard={() => handleDrawFateCard(playerId)}
       />
 
@@ -10718,13 +10883,44 @@ export default function KontrolaArena() {
         </div>
       )}
 
-      {/* Physical Action Card Short Code / AI Camera Verification */}
+      {/* Physical Action or Fate Card Short Code / AI Camera Verification */}
       <CardVerifyModal
         isOpen={isActionVerifyOpen}
         onClose={() => setIsActionVerifyOpen(false)}
-        mode="action"
+        mode="all"
         actionHand={myHand}
+        fateHand={myFateCards}
+        allowNonHandStaging={true}
         onConfirmVerifiedCard={({ canonicalCard, matchedHandCard, isInHand }) => {
+          if (canonicalCard?.cardGroup === 'FATE') {
+            if (isInHand && matchedHandCard) {
+              setStagedFateCard(matchedHandCard);
+              setIsFateCardModalOpen(true);
+              showNotice(`Verified Fate Card ${canonicalCard.code} (${canonicalCard.name}) ready to activate.`, 'info');
+              return;
+            }
+            if (canonicalCard.fateCardNumber != null) {
+              const playableFate = {
+                instanceId: `phys_${canonicalCard.code}_${Date.now()}`,
+                id: canonicalCard.cardId || `fate_${canonicalCard.fateCardNumber}`,
+                cardNumber: canonicalCard.fateCardNumber,
+                code: canonicalCard.code,
+                title: canonicalCard.name,
+                rarity: canonicalCard.rarity || 'Common',
+                desc: canonicalCard.desc || '',
+                image: canonicalCard.image || null,
+                targetRequired: Boolean(canonicalCard.targetRequired),
+                isInstant: Boolean(canonicalCard.isInstant),
+                isPhysicalVerified: true
+              };
+              setStagedFateCard(playableFate);
+              setIsFateCardModalOpen(true);
+              showNotice(`Verified Fate Card ${canonicalCard.code} (${canonicalCard.name}) staged to activate.`, 'info');
+              return;
+            }
+            showNotice(`Verified ${canonicalCard.code} (${canonicalCard.name}), but it has no digital effect handler yet.`, 'warning');
+            return;
+          }
           if (isInHand && matchedHandCard) {
             if (!isMyTurn || isPendingSecondAttack || isProcessingAction) {
               showNotice(`Verified ${canonicalCard.code} (${canonicalCard.name}) in hand. Wait for your standard turn to play it.`, 'info');

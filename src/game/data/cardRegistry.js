@@ -14,7 +14,9 @@ import { FATE_CARDS } from './fateCards';
 const normalizeNameKey = (str = '') =>
   String(str || '')
     .toUpperCase()
-    .replace(/[-_]/g, ' ')
+    .replace(/[’‘`]/g, "'")
+    .replace(/[':]/g, '')
+    .replace(/[-_/]/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/\+\s*/g, '+')
     .replace(/\s*\+/g, '+')
@@ -384,14 +386,32 @@ export function findMatchingHandCard(hand = [], canonicalCard) {
 
 /**
  * Build compact lookup prompt listing for AI camera artwork recognition (kept terse for low token usage).
+ * Supports filtering by group ('all' | 'action' | 'fate') and includes short distinguishing hints for Fate Cards.
  */
-export function buildRecognitionCatalogText() {
+export function buildRecognitionCatalogText(group = 'all') {
+  const mode = String(group || 'all').toLowerCase();
   const allCards = Array.from(CARD_BY_CODE.values());
-  const actionLines = allCards
-    .filter((c) => c.cardGroup === 'ACTION')
-    .map((c) => `${c.code} ${c.name} (${c.costET} ET${c.element ? ` ${c.element}` : ''})`);
-  const fateLines = allCards
-    .filter((c) => c.cardGroup === 'FATE')
-    .map((c) => `${c.code} ${c.name}`);
+  const includeAction = mode !== 'fate';
+  const includeFate = mode !== 'action';
+  const actionLines = includeAction
+    ? allCards
+        .filter((c) => c.cardGroup === 'ACTION')
+        .map((c) => `${c.code} ${c.name} (${c.costET} ET${c.element ? ` ${c.element}` : ''})`)
+    : [];
+  const fateLines = includeFate
+    ? allCards
+        .filter((c) => c.cardGroup === 'FATE')
+        .map((c) => {
+          const hint = String(c.desc || '')
+            .replace(/\s+/g, ' ')
+            .replace(/Affected opponent[s]?/gi, 'Opp')
+            .replace(/Energy Token[s]?/gi, 'ET')
+            .replace(/Action Card[s]?/gi, 'AC')
+            .replace(/Character Card[s]?/gi, 'CC')
+            .trim()
+            .slice(0, 34);
+          return hint ? `${c.code} ${c.name}: ${hint}` : `${c.code} ${c.name}`;
+        })
+    : [];
   return [...actionLines, ...fateLines].join('\n');
 }

@@ -875,6 +875,12 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
 
   // 1. KONTROL ABILITY / CARD
   if (isKontrolMove && newDefenderState) {
+    // Fate #21: No Kontrol permanently bans Kontrol Cards for the match
+    if (newAttackerState.noKontrol) {
+      log += ` 🚫 NO KONTROL Fate Card active! ${newAttackerState.name} is permanently banned from using Kontrol Cards.`;
+      return { newAttackerState, newDefenderState, log, cardBlocked: true };
+    }
+
     // Check cooldown BEFORE deducting ET
     if (newAttackerState.kontrolCooldown > 0) {
       log += ` ⏸️ KONTROL on cooldown! ${newAttackerState.kontrolCooldown} more turn(s) before available.`;
@@ -974,6 +980,11 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
   // 2. SAIGO NO BLITZ (200 AP)
   else if (isBlitzMove) {
     // Official Rule: Requires HP <= 50 AND 5 Energy Tokens
+    // Fate #20: NO BLITZ permanently bans Blitz Cards for the match
+    if (newAttackerState.noBlitz) {
+      log += ` 🚫 NO BLITZ Fate Card active! ${newAttackerState.name} is permanently banned from using Blitz Cards.`;
+      return { newAttackerState, newDefenderState, log, cardBlocked: true };
+    }
 
     // Check cooldown
     if (newAttackerState.blitzCooldown > 0) {
@@ -1014,9 +1025,13 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     // No cooldown per official rules, but limited to 2 uses total per match
 
     if (newDefenderState) {
-      // One vs. One: Single target takes full 200 AP
-      newDefenderState.hp = Math.max(0, newDefenderState.hp - blitzDamage);
-      log += ` ⚡ SAIGO NO BLITZ unleashed! ${newAttackerState.name} sacrificed ${selfSacrifice} HP and dealt 200 AP to ${newDefenderState.name}!`;
+      if ((newDefenderState.immortalTurns || 0) > 0) {
+        log += ` ⚡ SAIGO NO BLITZ unleashed! ${newAttackerState.name} sacrificed ${selfSacrifice} HP, but 🛡️✨ IMMORTAL protected ${newDefenderState.name} (0 damage)!`;
+      } else {
+        // One vs. One: Single target takes full 200 AP
+        newDefenderState.hp = Math.max(0, newDefenderState.hp - blitzDamage);
+        log += ` ⚡ SAIGO NO BLITZ unleashed! ${newAttackerState.name} sacrificed ${selfSacrifice} HP and dealt 200 AP to ${newDefenderState.name}!`;
+      }
     } else {
       // One vs. All: 200 AP is split equally among all defending players
       log += ` ⚡ SAIGO NO BLITZ unleashed! ${newAttackerState.name} sacrificed ${selfSacrifice} HP and released 200 AP Area-of-Effect blast!`;
@@ -1050,6 +1065,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
 
     let baseAP = 15;
     let attackElement = isAttackerZombie ? 'Poison' : 'Physical';
+    let resolvedAttackMeta = null;
 
     if (cardName.includes('LIGHTNING')) {
       baseAP = cardName.includes('X2') ? 20 : 10;
@@ -1145,6 +1161,7 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         || (attackerChar?.characterCardMoves || []).find(m => (m.name || '').toUpperCase() === selectedUpper)
         || Object.values(KONTROLA_CHARACTERS).flatMap(c => Object.entries(c.attacks || {})).find(([k]) => k.toUpperCase() === selectedUpper)?.[1];
       if (atk) {
+        resolvedAttackMeta = atk;
         attackElement = atk.element || 'Physical';
         const isDiceMult = atk.dice > 0 || atk.type === 'dice_mult' || selectedUpper.includes(' PER ') || Boolean(atk.multiplier);
         if (isDiceMult) {
@@ -1190,10 +1207,19 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
       newAttackerState.dicePenalty = 0; // Penalty consumed for this clash
     }
 
-    const isClashTie = adjustedAttackerRoll === adjustedDefenderRoll;
-    const atkWin = !isClashTie && adjustedAttackerRoll > adjustedDefenderRoll;
+    const isSuperMove = cardName.includes('SUPER') || selectedUpper.includes('SUPER') || Boolean(resolvedAttackMeta?.isSuper);
+    const luckyStrikeTriggered = Boolean(newAttackerState?.luckyStrike) && !isSuperMove;
+    if (luckyStrikeTriggered) {
+      newAttackerState.luckyStrike = false;
+      log += ` 🍀 LUCKY STRIKE activated! ${newAttackerState.name} automatically wins the clash!`;
+    }
+
+    const isClashTie = !luckyStrikeTriggered && adjustedAttackerRoll === adjustedDefenderRoll;
+    const atkWin = luckyStrikeTriggered || (!isClashTie && adjustedAttackerRoll > adjustedDefenderRoll);
     isSuccessfulAttack = atkWin;
-    log += ` Clash: Attacker ${adjustedAttackerRoll} vs Defender ${adjustedDefenderRoll}.`;
+    if (!luckyStrikeTriggered) {
+      log += ` Clash: Attacker ${adjustedAttackerRoll} vs Defender ${adjustedDefenderRoll}.`;
+    }
 
     if (isClashTie) {
       // Per the official rules: a tie means both must re-roll — the DiceRoller handles this UI-side.
@@ -1433,13 +1459,16 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
           newDefenderState.hasDefendBasic = false; // Bypass basic defense
           log += ` ⚔️ BACK STAB hit! Bypassed all defenses for ${finalDamage} AP damage!`;
         } else if (isVampireCard) {
-          const stolenHp = Math.min(10, newDefenderState.hp);
+          const isTargetImmortal = (newDefenderState.immortalTurns || 0) > 0;
+          const stolenHp = isTargetImmortal ? 0 : Math.min(10, newDefenderState.hp);
           const stolenEt = Math.min(1, newDefenderState.energyTokens || 0);
           newDefenderState.hp = Math.max(0, newDefenderState.hp - stolenHp);
           newDefenderState.energyTokens = Math.max(0, (newDefenderState.energyTokens || 0) - stolenEt);
           newAttackerState.hp = Math.min(newAttackerState.maxHp || 100, newAttackerState.hp + stolenHp);
           newAttackerState.energyTokens = (newAttackerState.energyTokens || 0) + stolenEt;
-          log += ` 🧛 VAMPIRE LIFE STEAL hit! Stole ${stolenHp} HP and ${stolenEt} ET (1/3 turns).`;
+          log += isTargetImmortal
+            ? ` 🧛 VAMPIRE LIFE STEAL hit, but 🛡️✨ IMMORTAL blocked HP damage (0 HP stolen, ${stolenEt} ET stolen).`
+            : ` 🧛 VAMPIRE LIFE STEAL hit! Stole ${stolenHp} HP and ${stolenEt} ET (1/3 turns).`;
 
           if (newDefenderState.sacredProtection) {
             log += ` ✨ SHIELD SACRED PROTECTION negated Vampire curse!`;
@@ -1453,6 +1482,12 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         }
       }
 
+      // Fate #31 IMMORTAL: 0 damage from all attacks for 2 turns
+      if (newDefenderState && (newDefenderState.immortalTurns || 0) > 0 && !attackEvaded) {
+        finalDamage = 0;
+        log += ` 🛡️✨ IMMORTAL active! ${newDefenderState.name} takes 0 damage (${newDefenderState.immortalTurns} turn(s) remaining).`;
+      }
+
       // Apply damage to defender
       if (newDefenderState) {
         finalDamage = isNaN(finalDamage) ? 0 : Math.max(0, finalDamage);
@@ -1461,6 +1496,14 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         if (!attackEvaded) {
           log += ` Attack lands! ${newDefenderState.name} takes ${finalDamage} damage (Base: ${baseAP} AP` +
             (defWeakness && attackElement && defWeakness.includes(attackElement.toLowerCase()) ? ` + Weakness` : '') + `).`;
+        }
+
+        // Fate #31 IMMORTAL turn-3 penalty: if defense fails on the 3rd turn, lose 50% of current HP
+        if (!attackEvaded && newDefenderState.immortalPenaltyDue) {
+          const immortalLoss = Math.floor((newDefenderState.hp || 0) * 0.5);
+          newDefenderState.hp = Math.max(0, (newDefenderState.hp || 0) - immortalLoss);
+          newDefenderState.immortalPenaltyDue = false;
+          log += ` ⚖️ IMMORTAL Turn-3 Penalty! Defense failed — ${newDefenderState.name} lost 50% HP (-${immortalLoss} HP, HP: ${newDefenderState.hp})!`;
         }
 
         // If Zombie is hit by Fire or Lightning -> removes 1 poison card (only on un-evaded, non-immune hit)
@@ -1565,15 +1608,22 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
     } else {
       // DEFENCE - COUNTER: If defender played DEFENCE - COUNTER and won clash
       if (defCard && newDefenderState?.hasCounter) {
-        const reflectDmg = Math.floor(baseAP * 0.25);
+        const isAtkImmortal = (newAttackerState.immortalTurns || 0) > 0;
+        const reflectDmg = isAtkImmortal ? 0 : Math.floor(baseAP * 0.25);
         newAttackerState.hp = Math.max(0, newAttackerState.hp - reflectDmg);
-        log += ` ⚔️ DEFENCE - COUNTER TRIGGERED! 0% damage taken, reflected ${reflectDmg} AP back to ${newAttackerState.name}!`;
+        log += isAtkImmortal
+          ? ` ⚔️ DEFENCE - COUNTER TRIGGERED! 0% damage taken, 🛡️✨ IMMORTAL blocked ${Math.floor(baseAP * 0.25)} AP reflect damage on ${newAttackerState.name}!`
+          : ` ⚔️ DEFENCE - COUNTER TRIGGERED! 0% damage taken, reflected ${reflectDmg} AP back to ${newAttackerState.name}!`;
         newDefenderState.hasCounter = false;
       }
       // BOOMERANG: Defender won clash / successful defense -> reflects 100% attack damage back and attacker loses next turn
       if (defCard && newDefenderState?.hasBoomerang) {
-        log += ` 🪃 BOOMERANG SUCCESS! ${newDefenderState.name} defended successfully and reflected 100% of the attack (${baseAP} AP) back to ${newAttackerState.name}! ${newAttackerState.name} loses their next turn!`;
-        newAttackerState.hp = Math.max(0, newAttackerState.hp - baseAP);
+        const isAtkImmortal = (newAttackerState.immortalTurns || 0) > 0;
+        const boomerangDmg = isAtkImmortal ? 0 : baseAP;
+        log += isAtkImmortal
+          ? ` 🪃 BOOMERANG SUCCESS! ${newDefenderState.name} defended successfully; 🛡️✨ IMMORTAL blocked reflected damage on ${newAttackerState.name}! ${newAttackerState.name} loses their next turn!`
+          : ` 🪃 BOOMERANG SUCCESS! ${newDefenderState.name} defended successfully and reflected 100% of the attack (${baseAP} AP) back to ${newAttackerState.name}! ${newAttackerState.name} loses their next turn!`;
+        newAttackerState.hp = Math.max(0, newAttackerState.hp - boomerangDmg);
         newAttackerState.sleepTurns = (newAttackerState.sleepTurns || 0) + 1;
         newDefenderState.hasBoomerang = false;
         boomerangReflected = true;
@@ -1597,6 +1647,10 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
         } else {
           log += ` Defender blocked or dodged the attack! 0 damage taken.`;
         }
+      }
+      if (newDefenderState?.immortalPenaltyDue) {
+        newDefenderState.immortalPenaltyDue = false;
+        log += ` 🛡️✨ IMMORTAL Turn-3 Defense succeeded! ${newDefenderState.name} avoided the 50% HP penalty!`;
       }
     }
 
@@ -1710,6 +1764,14 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
   }
   // 6. HEAL CARDS (Strictly capped at current level max HP - cannot overheal or level up)
   else if (cardName.includes('HEAL')) {
+    if ((newAttackerState.cantHealTurns || 0) > 0) {
+      const rolledDoubles = Boolean(attackerRoll?.rolls && attackerRoll.rolls.length >= 2 && attackerRoll.rolls[0] === attackerRoll.rolls[1]);
+      if (!rolledDoubles) {
+        log += ` 🚫 CAN'T HEAL active (${newAttackerState.cantHealTurns} turn(s) left)! Must roll doubles to activate healing cards.`;
+        return { newAttackerState, newDefenderState, log, cardBlocked: true };
+      }
+      log += ` 🎲 Rolled doubles! Overcame CAN'T HEAL restriction!`;
+    }
     let healAmount = 10;
     if (cardName.includes('H20')) healAmount = 20;
     else if (cardName.includes('H30')) healAmount = 30;
@@ -1778,7 +1840,9 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
 
       const oldLevel = newAttackerState.level || 1;
       let newLevel = oldLevel;
-      if (newAttackerState.hp >= l4Threshold) {
+      if ((newAttackerState.cantLevelUpTurns || 0) > 0) {
+        log += ` 🚫 CAN'T LEVEL UP active (${newAttackerState.cantLevelUpTurns} turn(s) left)! Level stays locked at Level ${oldLevel}.`;
+      } else if (newAttackerState.hp >= l4Threshold) {
         newLevel = 4;
       } else if (newAttackerState.hp >= l3Threshold) {
         newLevel = 3;
@@ -1790,7 +1854,9 @@ export const resolveTurn = (actionCard, attackerChar, attackerState, defenderSta
 
       // Update maxHp, reserveHp, reserveThreshold, and reserveUnlocked from the matrix
       const matrixData = getCharacterLevelData(charKey, newLevel);
-      newAttackerState.maxHp = matrixData.hp;
+      if ((newAttackerState.cantLevelUpTurns || 0) <= 0) {
+        newAttackerState.maxHp = matrixData.hp;
+      }
 
       if (newLevel !== oldLevel) {
         newAttackerState.maxReserveHp = matrixData.reserveHp;

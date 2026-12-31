@@ -184,6 +184,7 @@ export default function QRScannerModal({ isOpen, onClose, userId, onUnlockSucces
                   <>
                     <video
                       ref={videoRef}
+                      autoPlay
                       playsInline
                       muted
                       className="w-full h-full object-cover"

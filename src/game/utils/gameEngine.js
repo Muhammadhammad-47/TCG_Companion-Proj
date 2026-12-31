@@ -890,12 +890,122 @@ export function resolveFateCardEffect(players = [], actorId, { card, targetId = 
       }
       break;
     }
-    case 12:
-    case 13:
-    case 14:
+    case 12: {
+      actor.luckyStrike = true;
+      effectLog += ` 🍀 LUCKY STRIKE primed! Next standard attack auto-wins (excludes Super, Kontrol, and Blitz).`;
+      break;
+    }
+    case 13: {
+      if (target) {
+        target.mustRerollAttack = true;
+        effectLog += ` 🎲 BAD LUCK applied to ${target.name}! Must reroll next attack roll.`;
+      }
+      break;
+    }
+    case 14: {
+      actor.mustRerollNext = true;
+      effectLog += ` 🎲 YOUR LUCK applied to ${actor.name}! Must reroll next attack or defense roll.`;
+      break;
+    }
     case 20: {
-      actor.energyTokens = (actor.energyTokens || 0) + 1;
-      effectLog += ` ${actor.name} gained +1 Energy Token!`;
+      if (target) {
+        target.noBlitz = true;
+        effectLog += ` 🚫 NO BLITZ! ${target.name} cannot use Blitz Cards for the rest of the match.`;
+      }
+      break;
+    }
+    case 21: {
+      if (target) {
+        target.noKontrol = true;
+        effectLog += ` 🚫 NO KONTROL! ${target.name} cannot use Kontrol Cards for the rest of the match.`;
+      }
+      break;
+    }
+    case 22: {
+      if (target) {
+        target.cantLevelUpTurns = 4;
+        effectLog += ` 🚫 CAN'T LEVEL UP! ${target.name} cannot level up for 4 turns.`;
+      }
+      break;
+    }
+    case 23: {
+      if (target) {
+        target.phonePenaltyActive = true;
+        effectLog += ` 📱 PHONE rule active on ${target.name}! Lose -10 HP every time their phone alerts.`;
+      }
+      break;
+    }
+    case 24: {
+      if (target) {
+        target.isZombie = true;
+        target.isPermanentZombie = true;
+        target.hp = 40;
+        effectLog += ` 🧟 ${target.name} turned into a permanent Zombie (40 HP)!`;
+      }
+      break;
+    }
+    case 25: {
+      actor.hp = 0;
+      actor.isDefeated = true;
+      effectLog += ` 💀 INSTANT DEATH! ${actor.name} was knocked out immediately!`;
+      break;
+    }
+    case 26: {
+      actor.hp = Math.max(1, (actor.hp || 0) - 20);
+      nextPlayers.forEach((p, idx) => {
+        if (idx !== actorIdx && (p.hp || 0) > 0 && !p.isDefeated) {
+          nextPlayers[idx] = { ...p, hp: (p.hp || 0) + 20 };
+        }
+      });
+      effectLog += ` ${actor.name} sacrificed -20 HP; all opponents received +20 HP!`;
+      break;
+    }
+    case 27: {
+      if (target) {
+        target.cantReplenishTurns = Math.max(target.cantReplenishTurns || 0, 2);
+        effectLog += ` 🚫 CAN'T REPLENISH! ${target.name} cannot replenish cards for 2 turns.`;
+      }
+      break;
+    }
+    case 28: {
+      if (target) {
+        target.characterCardMoves = [];
+        target.cantReplenishTurns = Math.max(target.cantReplenishTurns || 0, 999);
+        effectLog += ` 💥 DECK WIPEOUT! ${target.name}'s deck was wiped and cannot replenish cards.`;
+      }
+      break;
+    }
+    case 29: {
+      if (target) {
+        const actorPrevLevel = actor.level || 1;
+        const actorPrevMaxHp = actor.maxHp || actor.maxHP || 100;
+        const targetPrevLevel = target.level || 1;
+        const targetPrevMaxHp = target.maxHp || target.maxHP || 100;
+        if (target.powerStealPrevLevel == null) {
+          target.powerStealPrevLevel = targetPrevLevel;
+          target.powerStealPrevMaxHp = targetPrevMaxHp;
+        }
+        target.powerStealTurns = 3;
+        actor.level = Math.max(actorPrevLevel, targetPrevLevel);
+        actor.maxHp = Math.max(actorPrevMaxHp, targetPrevMaxHp);
+        target.level = Math.min(targetPrevLevel, actorPrevLevel);
+        target.maxHp = Math.min(targetPrevMaxHp, actorPrevMaxHp);
+        target.hp = Math.min(target.hp || 0, target.maxHp);
+        effectLog += ` ⚡ POWER STEAL! ${actor.name} stole ${target.name}'s power for 3 turns!`;
+      }
+      break;
+    }
+    case 30: {
+      if (target) {
+        target.cantHealTurns = 3;
+        effectLog += ` 🚫 CAN'T HEAL! ${target.name} must roll doubles to heal for 3 turns.`;
+      }
+      break;
+    }
+    case 31: {
+      actor.immortalTurns = 2;
+      actor.immortalPenaltyDue = false;
+      effectLog += ` 🛡️✨ IMMORTAL! ${actor.name} takes 0 damage for 2 turns (turn 3 failed defense costs 50% HP).`;
       break;
     }
     case 15: {

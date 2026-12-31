@@ -564,7 +564,7 @@ export default function KontrolaDiceRoller({
     return dice1 === 1 && dice2 === 1;
   }
   function isFateCardDouble(dice1, dice2) {
-    return dice1 === dice2;
+    return dice1 === dice2 && !(dice1 === 1 && dice2 === 1);
   }
   function handleDoubleDetection(dice1, dice2) {
     return isFateCardDouble(dice1, dice2);

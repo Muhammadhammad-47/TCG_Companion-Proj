@@ -7,6 +7,23 @@ import { cardIdentificationService, isVisionRecognitionConfigured } from '../../
 import { findMatchingHandCard } from '../data/cardRegistry';
 import { soundFX } from '../utils/audio';
 
+const VISION_COOLDOWN_KEY = 'cv_groq_cooldown_until';
+const readCooldownUntil = () => {
+  try {
+    const val = Number(sessionStorage.getItem(VISION_COOLDOWN_KEY) || 0);
+    return Number.isFinite(val) && val > Date.now() ? val : 0;
+  } catch {
+    return 0;
+  }
+};
+const writeCooldownUntil = (seconds) => {
+  try {
+    if (seconds > 0) {
+      sessionStorage.setItem(VISION_COOLDOWN_KEY, String(Date.now() + seconds * 1000));
+    }
+  } catch {}
+};
+
 export function CardVerifyPanel({
   active = true,
   mode = 'all', // 'all' | 'action' | 'fate'
@@ -31,7 +48,6 @@ export function CardVerifyPanel({
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const canvasRef = useRef(null);
-  const cropCanvasRef = useRef(null);
   const mountedRef = useRef(true);
   const cameraReqRef = useRef(0);
   const scanReqRef = useRef(0);
@@ -69,8 +85,8 @@ export function CardVerifyPanel({
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'environment' },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 }
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
         }
       });
       if (!mountedRef.current || reqId !== cameraReqRef.current || activeTabRef.current !== 'camera') {
@@ -136,6 +152,17 @@ export function CardVerifyPanel({
     setIsScanning(false);
     setScanStatusText('');
     if (activeTab === 'camera') {
+      const cooldownUntil = readCooldownUntil();
+      if (cooldownUntil > Date.now()) {
+        const remainSec = Math.ceil((cooldownUntil - Date.now()) / 1000);
+        const waitLabel = remainSec >= 60 ? `${Math.ceil(remainSec / 60)} min` : `${remainSec}s`;
+        setResult({
+          status: 'error',
+          normalizedCode: null,
+          card: null,
+          error: `AI scanner cooling down (${waitLabel} left). Please use Short Code Entry.`
+        });
+      }
       startCamera();
     } else {
       stopCamera();
@@ -155,16 +182,28 @@ export function CardVerifyPanel({
       if (cancelled) return;
       timerId = setTimeout(async () => {
         if (cancelled) return;
+        const cooldownUntil = readCooldownUntil();
+        if (cooldownUntil > Date.now()) {
+          const remainSec = Math.ceil((cooldownUntil - Date.now()) / 1000);
+          const waitLabel = remainSec >= 60 ? `${Math.ceil(remainSec / 60)} min` : `${remainSec}s`;
+          setResult({
+            status: 'error',
+            normalizedCode: null,
+            card: null,
+            error: `AI scanner cooling down (${waitLabel} left). Please use Short Code Entry.`
+          });
+          return;
+        }
         const video = videoRef.current;
         if (video && video.readyState >= 2 && (video.videoWidth || 0) > 0 && !isScanningRef.current) {
           await autoScanFnRef.current?.(true);
-          if (!cancelled) scheduleNext(2200);
+          if (!cancelled) scheduleNext(4500);
         } else {
-          scheduleNext(350);
+          scheduleNext(500);
         }
       }, delayMs);
     };
-    scheduleNext(500);
+    scheduleNext(700);
     return () => {
       cancelled = true;
       if (timerId) clearTimeout(timerId);
@@ -254,12 +293,27 @@ export function CardVerifyPanel({
         } catch {}
       }
 
+      // Only gate the Groq Vision API call (local BarcodeDetector QR uses 0 tokens)
+      const cooldownUntil = readCooldownUntil();
+      if (cooldownUntil > Date.now()) {
+        if (!mountedRef.current || scanId !== scanReqRef.current || activeTabRef.current !== 'camera') return;
+        const remainSec = Math.ceil((cooldownUntil - Date.now()) / 1000);
+        const waitLabel = remainSec >= 60 ? `${Math.ceil(remainSec / 60)} min` : `${remainSec}s`;
+        setResult({
+          status: 'error',
+          normalizedCode: null,
+          card: null,
+          error: `AI scanner cooling down (${waitLabel} left). Please use Short Code Entry.`
+        });
+        return;
+      }
+
       const srcW = video.videoWidth || 640;
       const srcH = video.videoHeight || 480;
       const canvas = canvasRef.current || document.createElement('canvas');
       canvasRef.current = canvas;
-      // Keep frame compact (~800px max) to stay well under Groq's 7,000 ITPM vision rate limit
-      const maxDim = isAutoTrigger ? 768 : 960;
+      // Keep frame compact (~640px auto / ~800px single manual frame) to reduce Groq ITPM/TPD token usage
+      const maxDim = isAutoTrigger ? 640 : 800;
       const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
       canvas.width = Math.max(1, Math.round(srcW * scale));
       canvas.height = Math.max(1, Math.round(srcH * scale));
@@ -276,35 +330,17 @@ export function CardVerifyPanel({
         return;
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', isAutoTrigger ? 0.78 : 0.85);
-
-      // Only attach the zoomed center crop on manual CAPTURE clicks so auto-scan never blows the 7,000 ITPM limit
-      let zoomCropDataUrl = null;
-      if (!isAutoTrigger) {
-        try {
-          const cropW = Math.round(srcW * 0.58);
-          const cropH = Math.round(srcH * 0.72);
-          const cropX = Math.max(0, Math.round((srcW - cropW) / 2));
-          const cropY = Math.max(0, Math.round((srcH - cropH) / 2));
-          const cropScale = Math.min(1, 768 / Math.max(cropW, cropH));
-          const cropCanvas = cropCanvasRef.current || document.createElement('canvas');
-          cropCanvasRef.current = cropCanvas;
-          cropCanvas.width = Math.max(1, Math.round(cropW * cropScale));
-          cropCanvas.height = Math.max(1, Math.round(cropH * cropScale));
-          const cropCtx = cropCanvas.getContext('2d');
-          if (cropCtx) {
-            cropCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropCanvas.width, cropCanvas.height);
-            zoomCropDataUrl = cropCanvas.toDataURL('image/jpeg', 0.82);
-          }
-        } catch {}
-      }
+      const dataUrl = canvas.toDataURL('image/jpeg', isAutoTrigger ? 0.72 : 0.8);
 
       if (isAutoTrigger && mountedRef.current && scanId === scanReqRef.current) {
         setScanStatusText('Scanning card frame…');
       }
       const identified = await cardIdentificationService.identifyByCameraFrame(dataUrl, {
-        ...(zoomCropDataUrl ? { zoomCropDataUrl } : {})
+        mode
       });
+      if (identified?.status === 'error' && identified?.retryAfterSeconds) {
+        writeCooldownUntil(identified.retryAfterSeconds);
+      }
       if (!mountedRef.current || scanId !== scanReqRef.current || activeTabRef.current !== 'camera') {
         return;
       }
@@ -503,6 +539,7 @@ export function CardVerifyPanel({
             }}>
               <video
                 ref={videoRef}
+                autoPlay
                 playsInline
                 muted
                 style={{
